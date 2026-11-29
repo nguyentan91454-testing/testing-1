@@ -60,7 +60,7 @@ API mặc định chạy tại `http://localhost:4000`; Mailpit tại `http://lo
 
 Seed tạo admin từ `ADMIN_BOOTSTRAP_EMAIL` và `ADMIN_BOOTSTRAP_PASSWORD` trong `.env`. Đổi cả mật khẩu mẫu và `JWT_ACCESS_SECRET` trước khi đưa lên môi trường public. Checkout và VietQR hiện là demo, không kết nối ngân hàng thật.
 
-Chatbot dùng Gemini khi `AI_PROVIDER=gemini` và `GEMINI_API_KEY` được cấu hình; mặc định `AI_PROVIDER=mock` chỉ lọc sản phẩm từ database. Ngân sách và chế độ demo chỉnh trong Admin. Các phần backend còn lại theo PRD gồm recommendations/ML, vận chuyển và các tích hợp giao diện.
+Chatbot dùng OpenAI khi `AI_PROVIDER=openai`, `OPENAI_API_KEY` và `OPENAI_MODEL=gpt-4o-mini` được cấu hình. Có thể chọn Gemini bằng `AI_PROVIDER=gemini` và `GEMINI_API_KEY`; mặc định `AI_PROVIDER=mock` chỉ lọc sản phẩm từ database. Ngân sách và chế độ demo chỉnh trong Admin. Các phần backend còn lại theo PRD gồm recommendations/ML, vận chuyển và các tích hợp giao diện.
 
 ## Xác thực khách hàng
 

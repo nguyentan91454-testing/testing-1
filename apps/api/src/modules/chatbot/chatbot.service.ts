@@ -4,6 +4,7 @@ import { env } from "../../config/env.js";
 import { prisma } from "../../lib/prisma.js";
 import { limitedModeText, systemPrompt } from "./chatbot.prompts.js";
 import { geminiProvider, type ProviderMessage, type ProviderToolCall } from "./chatbot.provider.js";
+import { openAIProvider } from "./chatbot.openai.provider.js";
 import { executeChatTool, type ChatToolContext } from "./chat.tools.js";
 
 const defaultPolicy = {
@@ -196,7 +197,9 @@ export async function generateChatAnswer(input: {
   context: ChatToolContext;
   policy: ChatPolicy;
 }): Promise<{ answer: string; limitedMode: boolean; tokensIn: number; tokensOut: number; toolCalls: unknown[] }> {
-  if (env.AI_PROVIDER !== "gemini" || !env.GEMINI_API_KEY) {
+  const provider = env.AI_PROVIDER === "openai" ? openAIProvider : geminiProvider;
+  const providerConfigured = env.AI_PROVIDER === "openai" ? Boolean(env.OPENAI_API_KEY) : env.AI_PROVIDER === "gemini" && Boolean(env.GEMINI_API_KEY);
+  if (!providerConfigured) {
     return { answer: await limitedAnswer(input.context, input.message), limitedMode: true, tokensIn: 0, tokensOut: 0, toolCalls: [] };
   }
 
@@ -216,7 +219,7 @@ export async function generateChatAnswer(input: {
     }
     let reservationSettled = false;
     try {
-      const result = await geminiProvider.chat({ system, contents });
+      const result = await provider.chat({ system, contents });
       totalInput += result.inputTokens;
       totalOutput += result.outputTokens;
       reservationSettled = true;
