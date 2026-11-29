@@ -1200,3 +1200,65 @@ html[data-theme="dark"] .account-overview-content .account-heading, html[data-th
 html[data-theme="dark"] .account-overview-content .account-profile, html[data-theme="dark"] .account-overview-content .account-security, html[data-theme="dark"] .profile-edit-content .profile-edit-form { background: transparent; }
 html[data-theme="dark"] .profile-fields input[readonly] { background: #1a2b22; }
 html[data-theme="dark"] .address-field select, html[data-theme="dark"] .checkout-form .form-field select { background: #0f1a15; border-color: var(--line); color: var(--ink); }
+
+/* Admin interaction and accessibility refinements */
+.admin-sidebar-scrim { position: fixed; inset: 0; z-index: 40; border: 0; background: #101a1480; }
+.admin-user { position: relative; }
+.admin-user-menu { position: absolute; z-index: 60; right: 10px; bottom: 56px; left: 10px; display: grid; gap: 8px; padding: 11px; border: 1px solid var(--admin-line); background: #fff; box-shadow: 0 10px 30px #14241a20; }
+.admin-user-menu > span { overflow: hidden; color: #68766d; font-size: 11px; text-overflow: ellipsis; }
+.admin-user-menu button { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 8px; border: 0; background: #f7f9f7; color: #405047; text-align: left; cursor: pointer; }
+.admin-notifications { position: relative; text-decoration: none; }
+.admin-notifications b { position: absolute; top: -3px; right: -4px; display: grid; min-width: 16px; height: 16px; place-items: center; padding: 0 3px; border-radius: 99px; background: #b84f3e; color: #fff; font-size: 9px; }
+.admin-status-control { display: flex; flex: 1 1 280px; flex-wrap: wrap; align-items: center; gap: 7px; }
+.admin-status-reason { flex: 1 1 150px; min-width: 120px; height: 34px; padding: 0 9px; border: 1px solid #dfe5df; background: #fff; color: #344138; font-size: 11px; }
+.admin-shipment-form { display: grid; grid-template-columns: 1fr 1fr auto; align-items: end; gap: 9px; margin: 14px 0; padding: 12px; border: 1px solid #e4eae5; background: #f8faf8; }
+.admin-confirm-dialog { width: min(420px, 100%); padding: 22px; background: #fff; box-shadow: 0 20px 70px #101b143d; }
+.admin-confirm-dialog h2 { margin: 0 0 8px; color: #29372f; font-size: 18px; }
+.admin-confirm-dialog p { margin: 0; color: #6e7b71; font-size: 12px; line-height: 1.65; }
+.admin-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.admin-button-danger { background: #ae4436; color: #fff; }
+.admin-button-danger:hover:not(:disabled) { background: #91392e; }
+.admin-order-timeline { display: grid; gap: 9px; margin: 14px 0; padding: 12px; border: 1px solid #e7ebe7; background: #fafbfa; }
+.admin-order-timeline h3 { margin: 0 0 3px; font-size: 11px; }
+.admin-order-timeline > div { display: grid; grid-template-columns: minmax(100px, .7fr) 1.5fr auto; gap: 8px; color: #526057; font-size: 10px; }
+.admin-order-timeline small { color: #89948d; font-size: 9px; }
+.admin-order-open { padding: 0; border: 0; background: transparent; color: #39745c; font: inherit; font-weight: 700; cursor: pointer; }
+.admin-order-open:hover { text-decoration: underline; }
+.admin-shell :is(button, a, input, select, textarea):focus-visible { outline: 2px solid #328166; outline-offset: 2px; }
+.admin-content { font-size: 13px; }
+.admin-page-heading p, .admin-toolbar-row, .admin-panel-head h2 { font-size: 12px; }
+.admin-table th { font-size: 10px; }
+.admin-table td { font-size: 11px; }
+.admin-table td > strong, .admin-payment-type { font-size: 11px; }
+.admin-table td > small, .admin-cell-sub { font-size: 10px; }
+.admin-kicker, .admin-nav-label { font-size: 9px; }
+.admin-field { font-size: 11px; }
+.admin-field input, .admin-field select, .admin-field textarea { min-height: 38px; font-size: 12px; }
+.admin-field textarea { min-height: 82px; }
+.admin-button { min-height: 38px; font-size: 11px; }
+.admin-icon-button { width: 38px; height: 38px; }
+.admin-select { height: 38px; font-size: 11px; }
+.admin-empty strong, .admin-empty, .admin-loading { font-size: 12px; }
+@media (max-width: 800px) {
+  .admin-sidebar-scrim { display: block; }
+  .admin-sidebar { z-index: 60; }
+}
+@media (max-width: 560px) {
+  .admin-notifications { width: 36px; height: 36px; }
+  .admin-shipment-form { grid-template-columns: 1fr; }
+  .admin-shipment-form .admin-button { width: 100%; }
+  .admin-status-control { flex-basis: 100%; }
+  .admin-status-control .admin-select, .admin-status-control .admin-button { flex: 1; }
+  .admin-confirm-dialog { align-self: end; margin: 0 0 12px; }
+  .admin-order-timeline > div { grid-template-columns: 1fr; gap: 3px; padding-bottom: 7px; border-bottom: 1px solid #e8ece8; }
+}
+.admin-chat-session-modal { width:min(680px,100%); }
+.admin-chat-session-messages { display:grid; gap:12px; }
+.admin-chat-session-message { max-width:88%; padding:11px 13px; border:1px solid #e4eae4; background:#f7f9f7; }
+.admin-chat-session-message.user { justify-self:end; background:#edf5ef; border-color:#d8e8dc; }
+.admin-chat-session-message > div { display:flex; justify-content:space-between; gap:12px; margin-bottom:6px; color:#557061; font-size:10px; }
+.admin-chat-session-message > div small { color:#8d9a91; font-size:9px; }
+.admin-chat-session-message p { margin:0; color:#47564d; font-size:11px; line-height:1.6; white-space:pre-wrap; }
+.admin-chat-session-message > span { display:block; margin-top:7px; color:#8a968e; font-size:9px; }
+.chat-quick-actions { display:flex; }
+.chat-quick-actions .chat-contact-trigger { flex:1; width:auto; text-align:center; padding:7px 5px; }

@@ -33,7 +33,7 @@ const toolSchemas = {
 export type ChatToolName = keyof typeof toolSchemas;
 
 export const chatToolDeclarations = [
-  { name: "search_products", description: "Search active in-stock products by query, room, style, category, and budget. Product prices and inventory must come only from this tool.", parameters: { type: "OBJECT", properties: { q: { type: "STRING" }, category: { type: "STRING" }, space: { type: "STRING" }, style: { type: "STRING" }, minPrice: { type: "NUMBER" }, maxPrice: { type: "NUMBER" }, limit: { type: "INTEGER" } } } },
+  { name: "search_products", description: "Search active in-stock home appliances and decor. Query matches product names, descriptions, category, room, style, and stored product or variant attributes such as capacity, power, color, and dimensions. Filter by budget or taxonomy. Product prices and inventory must come only from this tool.", parameters: { type: "OBJECT", properties: { q: { type: "STRING" }, category: { type: "STRING" }, space: { type: "STRING" }, style: { type: "STRING" }, minPrice: { type: "NUMBER" }, maxPrice: { type: "NUMBER" }, limit: { type: "INTEGER" } } } },
   { name: "get_product_details", description: "Get verified product specifications, available variants, prices, and stock by product slug.", parameters: { type: "OBJECT", properties: { slug: { type: "STRING" } }, required: ["slug"] } },
   { name: "calculate_lighting", description: "Calculate recommended room lumens and filter available lights by lumen output and ceiling clearance. Ask for room area, room type, and ceiling height when missing.", parameters: { type: "OBJECT", properties: { areaM2: { type: "NUMBER" }, roomType: { type: "STRING" }, ceilingHeightM: { type: "NUMBER" } }, required: ["areaM2", "roomType", "ceilingHeightM"] } },
   { name: "recommend_products", description: "Recommend active in-stock products using the recommendation data and room/style context.", parameters: { type: "OBJECT", properties: { productSlug: { type: "STRING" }, space: { type: "STRING" }, style: { type: "STRING" }, limit: { type: "INTEGER" } } } },
@@ -72,18 +72,55 @@ function productWhere(input: z.infer<typeof searchProductsSchema>): Prisma.Produ
   };
 }
 
+function searchableTerms(query: string): string[] {
+  return [...new Set(query.toLocaleLowerCase('vi').split(/[^\p{L}\p{N}]+/u).filter((term) => term.length > 1))].slice(0, 8);
+}
+
+function normalizeSearchText(value: string): string {
+  return value.toLocaleLowerCase("vi").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
+}
+
+const policyTopicTerms = [
+  ["van chuyen", "giao hang", "ship", "phi ship", "shipping"],
+  ["bao hanh", "warranty"],
+  ["thanh toan", "cod", "vietqr", "payment"],
+  ["don hang", "tra cuu don", "tinh trang don", "order status", "order tracking"],
+  ["quyen rieng tu", "du lieu ca nhan", "privacy"],
+] as const;
+
+async function findCatalogMatches(query: string): Promise<Array<{ id: string; score: number }>> {
+  const terms = searchableTerms(query);
+  if (!terms.length) return [];
+  const termValues = Prisma.join(terms.map((term) => Prisma.sql`${term}`));
+  return prisma.$queryRaw<Array<{ id: string; score: number }>>(Prisma.sql`
+    WITH catalog_text AS (
+      SELECT p.id, p.created_at, public.immutable_unaccent(lower(concat_ws(' ',
+        p.name, p.description,
+        (SELECT string_agg(concat_ws(' ', d.key, d.label, a.value::text), ' ') FROM product_attributes a JOIN attribute_definitions d ON d.id = a.attribute_id WHERE a.product_id = p.id),
+        (SELECT string_agg(concat_ws(' ', d.key, d.label, a.value::text), ' ') FROM variant_attributes a JOIN attribute_definitions d ON d.id = a.attribute_id JOIN variants v ON v.id = a.variant_id WHERE v.product_id = p.id),
+        (SELECT string_agg(concat_ws(' ', c.name, parent.name), ' ') FROM product_categories pc JOIN categories c ON c.id = pc.category_id LEFT JOIN categories parent ON parent.id = c.parent_id WHERE pc.product_id = p.id),
+        (SELECT b.name FROM brands b WHERE b.id = p.brand_id),
+        (SELECT string_agg(s.name, ' ') FROM product_spaces ps JOIN spaces s ON s.id = ps.space_id WHERE ps.product_id = p.id),
+        (SELECT string_agg(s.name, ' ') FROM product_styles ps JOIN styles s ON s.id = ps.style_id WHERE ps.product_id = p.id)
+      ))) AS searchable
+      FROM products p WHERE p.status = 'ACTIVE' AND p.is_active = TRUE
+    )
+    SELECT id, (CASE WHEN searchable LIKE '%' || public.immutable_unaccent(lower(${query})) || '%' THEN 5 ELSE 0 END
+      + (SELECT count(*)::int FROM unnest(ARRAY[${termValues}]::text[]) AS term WHERE searchable LIKE '%' || public.immutable_unaccent(lower(term)) || '%'))::int AS score
+    FROM catalog_text
+    WHERE searchable LIKE '%' || public.immutable_unaccent(lower(${query})) || '%'
+      OR EXISTS (SELECT 1 FROM unnest(ARRAY[${termValues}]::text[]) AS term WHERE searchable LIKE '%' || public.immutable_unaccent(lower(term)) || '%')
+    ORDER BY score DESC, created_at DESC
+  `);
+}
+
 export async function executeChatTool(name: string, rawArgs: unknown, context: ChatToolContext): Promise<unknown> {
   switch (name as ChatToolName) {
     case "search_products": {
       const input = toolSchemas.search_products.parse(rawArgs);
-      const matchingIds = input.q ? await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-        SELECT id FROM products
-        WHERE status = 'ACTIVE' AND is_active = TRUE
-          AND (public.immutable_unaccent(lower(name)) LIKE '%' || public.immutable_unaccent(lower(${input.q})) || '%'
-            OR public.immutable_unaccent(lower(description)) LIKE '%' || public.immutable_unaccent(lower(${input.q})) || '%')
-      `) : null;
+      const matchingProducts = input.q ? await findCatalogMatches(input.q) : null;
       const products = await prisma.product.findMany({
-        where: { ...productWhere(input), ...(matchingIds === null ? {} : { id: { in: matchingIds.map(({ id }) => id) } }) },
+        where: { ...productWhere(input), ...(matchingProducts === null ? {} : { id: { in: matchingProducts.slice(0, input.limit * 5).map(({ id }) => id) } }) },
         select: {
           ...productSummary,
           variants: { where: { isAvailable: true, stockQty: { gt: 0 }, priceVnd: {
@@ -91,9 +128,13 @@ export async function executeChatTool(name: string, rawArgs: unknown, context: C
             ...(input.maxPrice === undefined ? {} : { lte: input.maxPrice }),
           } }, select: { id: true, sku: true, priceVnd: true, stockQty: true, attributes: { select: { attribute: { select: { key: true } }, value: true } } } },
         },
-        orderBy: { createdAt: "desc" }, take: input.limit,
+        orderBy: { createdAt: "desc" }, take: matchingProducts ? input.limit * 5 : input.limit,
       });
-      return { products: products.map(compactProduct) };
+      if (matchingProducts) {
+        const scores = new Map(matchingProducts.map(({ id, score }) => [id, score]));
+        products.sort((left, right) => (scores.get(right.id) ?? 0) - (scores.get(left.id) ?? 0));
+      }
+      return { products: products.slice(0, input.limit).map(compactProduct) };
     }
     case "get_product_details": {
       const input = toolSchemas.get_product_details.parse(rawArgs);
@@ -148,10 +189,19 @@ export async function executeChatTool(name: string, rawArgs: unknown, context: C
     }
     case "search_policies": {
       const input = toolSchemas.search_policies.parse(rawArgs);
-      const terms = [...new Set(input.query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((term) => term.length > 2))].slice(0, 6);
-      if (!terms.length) return { sources: [] };
-      const chunks = await prisma.contentChunk.findMany({ where: { OR: terms.map((term) => ({ text: { contains: term, mode: "insensitive" as const } })) }, select: { source: true, sourceId: true, text: true }, take: 3 });
-      return { sources: chunks.map((chunk) => ({ ...chunk, text: chunk.text.slice(0, 1500) })) };
+      const query = normalizeSearchText(input.query);
+      const terms = new Set(query.split(/[^\p{L}\p{N}]+/u).filter((term) => term.length > 2));
+      for (const topic of policyTopicTerms) {
+        if (topic.some((term) => query.includes(term))) terms.add(topic[0]);
+      }
+      if (!terms.size) return { sources: [] };
+      const chunks = await prisma.contentChunk.findMany({ where: { source: "policy" }, select: { source: true, sourceId: true, text: true }, take: 100 });
+      const ranked = chunks.map((chunk) => {
+        const text = normalizeSearchText(chunk.text);
+        const score = [...terms].filter((term) => text.includes(term)).length + (text.includes(query) ? 2 : 0);
+        return { chunk, score };
+      }).filter(({ score }) => score > 0).sort((left, right) => right.score - left.score).slice(0, 3);
+      return { sources: ranked.map(({ chunk }) => ({ ...chunk, text: chunk.text.slice(0, 1500) })) };
     }
     case "create_contact_request": {
       const input = toolSchemas.create_contact_request.parse(rawArgs);

@@ -72,7 +72,15 @@ function limitFor(policy: ChatPolicy): number {
 
 async function reserveBudget(policy: ChatPolicy, reserveMicroUsd: number): Promise<Date | null> {
   return prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(781245901)`;
+    // pg_advisory_xact_lock returns PostgreSQL's void type. Execute it as a
+    // command so Prisma does not try to deserialize a result column.
+    await tx.$executeRaw`
+      DO $$
+      BEGIN
+        PERFORM pg_advisory_xact_lock(781245901);
+      END
+      $$;
+    `;
     const day = todayUtc();
     const [today, month] = await Promise.all([
       tx.aiUsage.findUnique({ where: { day }, select: { estCostMicroUsd: true } }),
@@ -120,11 +128,37 @@ function maxBudgetFromMessage(message: string): number | undefined {
   return value > 0 && value <= 1_000_000_000 ? value : undefined;
 }
 
-async function limitedProductAnswer(context: ChatToolContext, message: string): Promise<string> {
-  if (!/(?:đèn|den|sản phẩm|san pham|mẫu|mau|mua|tìm|tim|lamp|light)/i.test(message)) return limitedModeText;
+async function limitedAnswer(context: ChatToolContext, message: string): Promise<string> {
+  if (/(?:đơn hàng|mã đơn|tra cứu đơn|trạng thái đơn|order status|order tracking)/i.test(message)) {
+    const codeFromMessage = message.match(/\b[A-Z0-9][A-Z0-9-]{7,39}\b/i)?.[0];
+    const orderCode = context.orderVerification?.code ?? (context.customerId ? codeFromMessage : undefined);
+    if (!orderCode) return "Để tra cứu đơn hàng, hãy đăng nhập hoặc nhập mã đơn cùng bốn số cuối điện thoại trong biểu mẫu xác minh.";
+    try {
+      const result = await executeChatTool("get_order_status", { orderCode }, context) as { order?: { code: string; orderStatus: string; paymentStatus: string } };
+      if (!result.order) return "Mình chưa tìm thấy đơn phù hợp với thông tin xác minh. Bạn kiểm tra lại mã đơn hoặc nhờ nhân viên hỗ trợ nhé.";
+      const orderStatus: Record<string, string> = { PENDING: "chờ xác nhận", CONFIRMED: "đã xác nhận", PACKING: "đang đóng gói", SHIPPED: "đang giao", DELIVERED: "đã giao", CANCELLED: "đã hủy", RETURNED: "đã hoàn trả", COMPLAINT: "đang xử lý khiếu nại" };
+      const paymentStatus: Record<string, string> = { UNPAID: "chưa thanh toán", DEPOSIT_PENDING: "đang chờ đặt cọc", DEPOSIT_PAID: "đã đặt cọc", PARTIALLY_PAID: "đã thanh toán một phần", PAID: "đã thanh toán", COD_PENDING: "chờ thu tiền khi nhận hàng", COD_COLLECTED: "đã thu tiền khi nhận hàng", EXPIRED: "đã hết hạn thanh toán" };
+      return "Đơn " + result.order.code + " hiện " + (orderStatus[result.order.orderStatus] ?? result.order.orderStatus) + ". Thanh toán: " + (paymentStatus[result.order.paymentStatus] ?? result.order.paymentStatus) + ".";
+    } catch {
+      return "Mình chưa tra cứu được đơn lúc này. Bạn thử lại hoặc nhờ nhân viên hỗ trợ nhé.";
+    }
+  }
+
+  if (/(?:chính sách|bảo hành|vận chuyển|giao hàng|phí ship|thanh toán|vietqr|\bcod\b|đổi trả|hoàn tiền|quyền riêng tư|privacy)/i.test(message)) {
+    try {
+      const result = await executeChatTool("search_policies", { query: message.slice(0, 200) }, context) as { sources?: Array<{ text: string }> };
+      const sources = result.sources ?? [];
+      if (sources.length) return sources.map(({ text }) => text).join("\n\n");
+      return "Mình chưa tìm thấy nội dung chính sách phù hợp trong dữ liệu cửa hàng. Bạn có thể nhờ nhân viên xác nhận giúp nhé.";
+    } catch {
+      return "Mình chưa tra cứu được chính sách lúc này. Bạn có thể nhờ nhân viên hỗ trợ nhé.";
+    }
+  }
+
+  if (!/(?:đèn|den|sản phẩm|san pham|mẫu|mau|mua|tìm|tim|gợi ý|goi y|máy|may|nồi|noi|bếp|bep|đồ gia dụng|do gia dung|trang trí|trang tri|so sánh|so sanh|lamp|light)/i.test(message)) return limitedModeText;
   try {
     const maxPrice = maxBudgetFromMessage(message);
-    const result = await executeChatTool("search_products", { limit: 3, ...(maxPrice === undefined ? {} : { maxPrice }) }, context) as { products?: Array<{ name: string; minPriceVnd: number; slug: string }> };
+    const result = await executeChatTool("search_products", { q: message, limit: 3, ...(maxPrice === undefined ? {} : { maxPrice }) }, context) as { products?: Array<{ name: string; minPriceVnd: number; slug: string }> };
     const products = result.products ?? [];
     if (!products.length) return `${limitedModeText}\nHiện chưa tìm thấy sản phẩm phù hợp trong danh sách đang bán${maxPrice === undefined ? "." : " trong ngân sách bạn nêu."}`;
     const lines = products.map((product) => `- ${product.name} (từ ${new Intl.NumberFormat("vi-VN").format(product.minPriceVnd)} ₫, mã ${product.slug})`);
@@ -163,7 +197,7 @@ export async function generateChatAnswer(input: {
   policy: ChatPolicy;
 }): Promise<{ answer: string; limitedMode: boolean; tokensIn: number; tokensOut: number; toolCalls: unknown[] }> {
   if (env.AI_PROVIDER !== "gemini" || !env.GEMINI_API_KEY) {
-    return { answer: await limitedProductAnswer(input.context, input.message), limitedMode: true, tokensIn: 0, tokensOut: 0, toolCalls: [] };
+    return { answer: await limitedAnswer(input.context, input.message), limitedMode: true, tokensIn: 0, tokensOut: 0, toolCalls: [] };
   }
 
   const contents = providerHistory(input.history);
@@ -178,7 +212,7 @@ export async function generateChatAnswer(input: {
     const reserve = estimateCost(estimatedInput * 2, 700, input.policy);
     const reservedDay = await reserveBudget(input.policy, reserve);
     if (!reservedDay) {
-      return { answer: await limitedProductAnswer(input.context, input.message), limitedMode: true, tokensIn: totalInput, tokensOut: totalOutput, toolCalls };
+      return { answer: await limitedAnswer(input.context, input.message), limitedMode: true, tokensIn: totalInput, tokensOut: totalOutput, toolCalls };
     }
     let reservationSettled = false;
     try {
@@ -194,7 +228,7 @@ export async function generateChatAnswer(input: {
       }
       const remainingCalls = 4 - toolCallCount;
       const acceptedCalls = result.calls.slice(0, remainingCalls);
-      if (acceptedCalls.length === 0) return { answer: await limitedProductAnswer(input.context, input.message), limitedMode: true, tokensIn: totalInput, tokensOut: totalOutput, toolCalls };
+      if (acceptedCalls.length === 0) return { answer: await limitedAnswer(input.context, input.message), limitedMode: true, tokensIn: totalInput, tokensOut: totalOutput, toolCalls };
       toolCallCount += acceptedCalls.length;
       contents.push({ role: "model", parts: acceptedCalls.map((call) => ({ functionCall: { name: call.name, args: call.args } })) });
       const executed = await executeCalls(acceptedCalls, input.context);
@@ -204,12 +238,12 @@ export async function generateChatAnswer(input: {
       if (!reservationSettled) await settleBudget(reservedDay, 0, 0, reserve, 0);
       const status = typeof error === "object" && error !== null && "status" in error ? (error as { status: number }).status : undefined;
       if (status === 429 || status === 503 || error instanceof Error) {
-        return { answer: await limitedProductAnswer(input.context, input.message), limitedMode: true, tokensIn: totalInput, tokensOut: totalOutput, toolCalls };
+        return { answer: await limitedAnswer(input.context, input.message), limitedMode: true, tokensIn: totalInput, tokensOut: totalOutput, toolCalls };
       }
       throw error;
     }
   }
-  return { answer: await limitedProductAnswer(input.context, input.message), limitedMode: true, tokensIn: totalInput, tokensOut: totalOutput, toolCalls };
+  return { answer: await limitedAnswer(input.context, input.message), limitedMode: true, tokensIn: totalInput, tokensOut: totalOutput, toolCalls };
 }
 
 export async function saveChatMessages(input: {

@@ -6,6 +6,7 @@ import { errorHandler } from "../../http/errors.js";
 
 const { prismaMock } = vi.hoisted(() => ({
   prismaMock: {
+    $queryRaw: vi.fn(),
     $transaction: vi.fn(),
     chatSession: { findUnique: vi.fn(), create: vi.fn() },
     chatMessage: { count: vi.fn(), findMany: vi.fn(), create: vi.fn() },
@@ -40,6 +41,8 @@ afterAll(async () => {
 
 beforeEach(() => {
   prismaMock.$transaction.mockReset();
+  prismaMock.$queryRaw.mockReset();
+  prismaMock.$queryRaw.mockResolvedValue([{ id: "product-id", score: 5 }]);
   prismaMock.$transaction.mockImplementation(async (callback: (tx: typeof prismaMock) => unknown) => callback(prismaMock));
   prismaMock.chatSession.findUnique.mockReset();
   prismaMock.chatSession.create.mockReset();
@@ -80,6 +83,23 @@ describe("chat message endpoint", () => {
     expect(body.data.answer).toContain("Đèn ốp trần");
     expect(JSON.stringify(saved)).not.toContain("0912 345 678");
     expect(JSON.stringify(saved)).not.toContain("demo@example.com");
+  });
+
+  it("searches appliance products in limited mode", async () => {
+    prismaMock.product.findMany.mockResolvedValue([{
+      id: "air-filter-id", slug: "may-loc-khong-khi", name: "Máy lọc không khí", description: "Máy cho phòng ngủ", minPriceVnd: 1800000,
+      categories: [], spaces: [], styles: [], images: [], attributes: [], variants: [],
+    }]);
+    const response = await fetch(`${baseUrl}/chat/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ message: "Tìm máy lọc không khí dưới 2 triệu" }),
+    });
+    const body = await response.json() as { data: { answer: string; limitedMode: boolean } };
+    expect(response.status).toBe(200);
+    expect(body.data.limitedMode).toBe(true);
+    expect(body.data.answer).toContain("Máy lọc không khí");
+    expect(prismaMock.$queryRaw).toHaveBeenCalledOnce();
   });
 
   it("rejects oversized user messages before creating a chat session", async () => {
