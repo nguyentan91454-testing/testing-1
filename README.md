@@ -58,6 +58,15 @@ If `.env` is missing, create it once with `Copy-Item .env.example .env` before s
 
 API mặc định chạy tại `http://localhost:4000`; Mailpit tại `http://localhost:8025`.
 
+## Swagger UI
+
+Ở môi trường phát triển, mở [Swagger UI](http://localhost:4000/api/docs/) hoặc tải [đặc tả OpenAPI JSON](http://localhost:4000/api/docs/openapi.json). Nếu dùng cổng API khác, thay `4000` bằng giá trị `API_PORT`.
+
+- Để thử chatbot, mở **Chatbot → POST /chat/messages**, chọn **Try it out** rồi **Execute** với nội dung mẫu. `data.limitedMode: true` cho biết API cửa hàng đã trả lời ở chế độ dự phòng.
+- Để xem provider đang chạy, thử **Quản trị → POST /admin/auth/login** bằng tài khoản quản trị local, rồi gọi **GET /admin/chatbot/usage** trong cùng trình duyệt. Swagger UI dùng cookie đăng nhập do backend cấp.
+
+## Tài khoản quản trị local
+
 Seed tạo admin từ `ADMIN_BOOTSTRAP_EMAIL` và `ADMIN_BOOTSTRAP_PASSWORD` trong `.env`. Đổi cả mật khẩu mẫu và `JWT_ACCESS_SECRET` trước khi đưa lên môi trường public. Checkout và VietQR hiện là demo, không kết nối ngân hàng thật.
 
 ## Cấu hình Groq cho chatbot

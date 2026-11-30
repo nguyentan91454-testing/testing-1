@@ -8,6 +8,7 @@ import { corsOrigins, env } from "./config/env.js";
 import { errorHandler, HttpError } from "./http/errors.js";
 import { logger } from "./lib/logger.js";
 import { healthRouter } from "./routes/health.js";
+import { apiDocsRouter } from "./routes/api-docs.js";
 import { catalogRouter } from "./modules/catalog/catalog.routes.js";
 import { adminAuthRouter } from "./modules/auth/auth.routes.js";
 import { customerAuthRouter } from "./modules/auth/customer-auth.routes.js";
@@ -40,6 +41,7 @@ app.use(pinoHttp({
   },
 }));
 app.use(rateLimit({ windowMs: 60_000, limit: 100, standardHeaders: "draft-8", legacyHeaders: false }));
+if (env.NODE_ENV === "development") app.use("/api/docs", apiDocsRouter);
 app.use("/api/v1/health", healthRouter);
 app.use("/api/v1/products", catalogRouter);
 app.use("/api/v1", taxonomyRouter);
