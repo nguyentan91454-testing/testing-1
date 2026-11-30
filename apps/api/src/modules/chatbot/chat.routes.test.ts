@@ -1,21 +1,42 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import express from "express";
 import cookieParser from "cookie-parser";
 import type { AddressInfo } from "node:net";
 import { errorHandler } from "../../http/errors.js";
 
-const { prismaMock } = vi.hoisted(() => ({
+const { prismaMock, aiEnv } = vi.hoisted(() => ({
+  aiEnv: {
+    AI_PROVIDER: "mock",
+    GROQ_API_KEY: "",
+    GROQ_MODEL: "openai/gpt-oss-120b",
+    GROQ_FALLBACK_MODELS: [],
+  },
   prismaMock: {
+    $executeRaw: vi.fn(),
     $queryRaw: vi.fn(),
     $transaction: vi.fn(),
     chatSession: { findUnique: vi.fn(), create: vi.fn() },
     chatMessage: { count: vi.fn(), findMany: vi.fn(), create: vi.fn() },
     setting: { findUnique: vi.fn() },
-    aiUsage: { findUnique: vi.fn(), aggregate: vi.fn() },
+    aiUsage: { findUnique: vi.fn(), aggregate: vi.fn(), upsert: vi.fn(), update: vi.fn() },
+    lightingRule: { findMany: vi.fn() },
+    category: { findMany: vi.fn() },
+    space: { findMany: vi.fn() },
+    style: { findMany: vi.fn() },
     product: { findMany: vi.fn() },
     contactRequest: { create: vi.fn() },
   },
 }));
+vi.mock("../../config/env.js", async (importOriginal) => {
+  const config = await importOriginal<typeof import("../../config/env.js")>();
+  return { ...config, env: {
+    ...config.env,
+    get AI_PROVIDER() { return aiEnv.AI_PROVIDER; },
+    get GROQ_API_KEY() { return aiEnv.GROQ_API_KEY; },
+    GROQ_MODEL: aiEnv.GROQ_MODEL,
+    GROQ_FALLBACK_MODELS: aiEnv.GROQ_FALLBACK_MODELS,
+  } };
+});
 vi.mock("../../lib/prisma.js", () => ({ prisma: prismaMock }));
 vi.mock("../../http/customer-auth.js", () => ({ optionalCustomer: (_request: unknown, _response: unknown, next: () => void) => next() }));
 const { chatRouter } = await import("./chat.routes.js");
@@ -52,6 +73,9 @@ beforeEach(() => {
   prismaMock.setting.findUnique.mockReset();
   prismaMock.aiUsage.findUnique.mockReset();
   prismaMock.aiUsage.aggregate.mockReset();
+  prismaMock.category.findMany.mockResolvedValue([{ slug: "home-decor", name: "Home Decor" }]);
+  prismaMock.space.findMany.mockResolvedValue([{ slug: "phong-khach", name: "Phòng khách" }]);
+  prismaMock.style.findMany.mockResolvedValue([{ slug: "hien-dai", name: "Hiện đại" }]);
   prismaMock.product.findMany.mockReset();
   prismaMock.contactRequest.create.mockReset();
   prismaMock.chatSession.findUnique.mockResolvedValue(null);
@@ -68,7 +92,82 @@ beforeEach(() => {
   prismaMock.contactRequest.create.mockResolvedValue({ id: "contact-request-id", status: "NEW" });
 });
 
+afterEach(() => {
+  aiEnv.AI_PROVIDER = "mock";
+  aiEnv.GROQ_API_KEY = "";
+  vi.unstubAllGlobals();
+});
+
 describe("chat message endpoint", () => {
+  it("uses the living-room request and budget even when Groq asks for an invalid style and too many products", async () => {
+    aiEnv.AI_PROVIDER = "groq";
+    aiEnv.GROQ_API_KEY = "test-groq-key";
+    prismaMock.aiUsage.aggregate.mockResolvedValue({ _sum: { estCostMicroUsd: null } });
+    prismaMock.lightingRule.findMany.mockResolvedValue([]);
+    const initialMessage = "Gợi ý đồ trang trí phòng khách";
+    const clarification = "Bạn thích phong cách nào và có ngân sách bao nhiêu?";
+    const followupMessage = "phong cách tối giản , giá dưới 5 triệu";
+    const groqFetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ choices: [{ message: { content: clarification } }] }))
+      .mockResolvedValueOnce(Response.json({ choices: [{ message: {
+        tool_calls: [{ id: "call_catalog", function: {
+          name: "search_products",
+          arguments: '{"category":"trang-tri","space":"phong-khach","style":"toi-gian","maxPrice":5000000,"limit":20}',
+        } }],
+      } }] }))
+      .mockResolvedValueOnce(Response.json({
+        choices: [{ message: { content: "Đèn ốp trần có giá 1.000.000 đồng. Catalog chưa có nhãn tối giản." } }],
+        usage: { prompt_tokens: 50, completion_tokens: 12 },
+      }));
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", (url: string, options: RequestInit) =>
+      url === "https://api.groq.com/openai/v1/chat/completions" ? groqFetch(url, options) : realFetch(url, options));
+
+    const firstResponse = await realFetch(`${baseUrl}/chat/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ message: initialMessage }),
+    });
+    await expect(firstResponse.json()).resolves.toMatchObject({ data: { answer: clarification } });
+    const cookie = firstResponse.headers.get("set-cookie")?.split(";")[0] ?? "";
+    prismaMock.chatSession.findUnique.mockResolvedValue({ id: "session-db-id", userId: null });
+    prismaMock.chatMessage.findMany.mockResolvedValue([
+      { role: "ASSISTANT", content: clarification },
+      { role: "USER", content: initialMessage },
+    ]);
+    const response = await realFetch(`${baseUrl}/chat/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ message: followupMessage }),
+    });
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      data: { limitedMode: false, answer: expect.stringContaining("1.000.000 đồng"), products: [{ slug: "den-op-tran" }] },
+    });
+    expect(groqFetch).toHaveBeenCalledTimes(3);
+    expect(prismaMock.product.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      take: 5,
+      where: expect.objectContaining({
+        categories: { some: { category: { OR: [{ slug: "home-decor" }, { parent: { slug: "home-decor" } }] } } },
+        spaces: { some: { space: { slug: "phong-khach" } } },
+        variants: { some: { isAvailable: true, stockQty: { gt: 0 }, priceVnd: { lte: 5000000 } } },
+      }),
+    }));
+    expect(prismaMock.product.findMany.mock.calls[0]?.[0].where).not.toHaveProperty("styles");
+    const secondRequest = JSON.parse(String(groqFetch.mock.calls[1]?.[1]?.body));
+    expect(secondRequest.messages[0].content).toContain("phong-khach (Phòng khách)");
+    expect(secondRequest.messages.slice(1)).toEqual([
+      { role: "user", content: initialMessage },
+      { role: "assistant", content: clarification },
+      { role: "user", content: followupMessage },
+    ]);
+    const followup = JSON.parse(String(groqFetch.mock.calls[2]?.[1]?.body));
+    expect(followup.messages.at(-1)).toMatchObject({
+      role: "tool", tool_call_id: "call_catalog", content: expect.stringContaining("den-op-tran"),
+    });
+    expect(JSON.parse(followup.messages.at(-1).content).note).toContain("chưa có các nhãn phong cách");
+  });
+
   it("redacts personal data from persisted conversation messages", async () => {
     const response = await fetch(`${baseUrl}/chat/messages`, {
       method: "POST",

@@ -60,7 +60,25 @@ API mặc định chạy tại `http://localhost:4000`; Mailpit tại `http://lo
 
 Seed tạo admin từ `ADMIN_BOOTSTRAP_EMAIL` và `ADMIN_BOOTSTRAP_PASSWORD` trong `.env`. Đổi cả mật khẩu mẫu và `JWT_ACCESS_SECRET` trước khi đưa lên môi trường public. Checkout và VietQR hiện là demo, không kết nối ngân hàng thật.
 
-Chatbot dùng OpenAI khi `AI_PROVIDER=openai`, `OPENAI_API_KEY` và `OPENAI_MODEL=gpt-4o-mini` được cấu hình. Có thể chọn Gemini bằng `AI_PROVIDER=gemini` và `GEMINI_API_KEY`; mặc định `AI_PROVIDER=mock` chỉ lọc sản phẩm từ database. Ngân sách và chế độ demo chỉnh trong Admin. Các phần backend còn lại theo PRD gồm recommendations/ML, vận chuyển và các tích hợp giao diện.
+## Cấu hình Groq cho chatbot
+
+1. Tạo API key riêng cho Konyappi Shop trong [Groq Console](https://console.groq.com/keys).
+2. Mở file `.env` tại thư mục gốc của repo. Sửa `AI_PROVIDER` và thêm các biến Groq bên dưới. Thay `your-groq-api-key` bằng key vừa tạo. API đọc key từ backend.
+
+   ```dotenv
+   AI_PROVIDER=groq
+   GROQ_API_KEY=your-groq-api-key
+   GROQ_MODEL=openai/gpt-oss-120b
+   GROQ_FALLBACK_MODELS=openai/gpt-oss-20b
+   ```
+
+   `GROQ_FALLBACK_MODELS` có thể để trống hoặc chứa danh sách model hỗ trợ gọi công cụ, phân cách bằng dấu phẩy. Backend thử model dự phòng khi model chính trả lỗi 404, 429 hoặc 5xx. Xem các model và khả năng gọi công cụ tại [Groq Local Tool Calling](https://console.groq.com/docs/tool-use/local-tool-calling).
+
+3. Nếu API đang chạy, khởi động lại để đọc `.env`. Chạy `pnpm dev` từ thư mục gốc nếu chưa khởi động hệ thống.
+4. Mở [cửa hàng](http://localhost:5173), vào khung chat và hỏi “Gợi ý đèn ngủ dưới 500.000 ₫”. Backend dùng catalog của cửa hàng để tìm sản phẩm và gửi kết quả về cho Groq soạn câu trả lời.
+5. Vào **Admin → Trợ lý AI → Ngân sách AI** để xem provider và tổng token. Trong tab **Network** của trình duyệt, kiểm tra phản hồi `POST /api/v1/chat/messages`. Với câu hỏi trên, `data.limitedMode: false` xác nhận bot dùng câu trả lời từ AI. Nếu phản hồi có `data.limitedMode: true`, kiểm tra key, quyền dùng model và hạn mức trong Groq Console, cùng ngân sách AI của cửa hàng.
+
+Các lựa chọn cấu hình khác gồm `AI_PROVIDER=openai` với `OPENAI_API_KEY`, hoặc `AI_PROVIDER=gemini` với `GEMINI_API_KEY`. `AI_PROVIDER=mock` là mặc định và tra cứu trực tiếp từ dữ liệu cửa hàng.
 
 ## Xác thực khách hàng
 

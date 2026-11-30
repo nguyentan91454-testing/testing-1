@@ -6,7 +6,15 @@ import type { AIProvider, ProviderMessage, ProviderResult, ProviderToolCall } fr
 type OpenAIMessage =
   | { role: "system"; content: string }
   | { role: "user" | "assistant"; content: string | null; tool_calls?: Array<{ id: string; type: "function"; function: { name: string; arguments: string } }> }
-  | { role: "tool"; tool_call_id: string; content: string };
+  | { role: "tool"; tool_call_id: string; content: string; name?: string };
+
+type ChatInput = Parameters<AIProvider["chat"]>[0];
+type CompletionConfig = {
+  provider: "OpenAI" | "Groq";
+  endpoint: string;
+  apiKey: string;
+  model: string;
+};
 const responseSchema = z.object({
   choices: z.array(z.object({
     finish_reason: z.string().nullable().optional(),
@@ -41,7 +49,7 @@ function openAISchema(value: unknown): unknown {
   return Object.fromEntries(entries.map(([key, entry]) => [key, key === "type" && typeof entry === "string" ? openAISchema(entry) : openAISchema(entry)]));
 }
 
-function providerMessages(system: string, contents: ProviderMessage[]): OpenAIMessage[] {
+function providerMessages(system: string, contents: ProviderMessage[], includeToolName: boolean): OpenAIMessage[] {
   const messages: OpenAIMessage[] = [{ role: "system", content: system }];
   const toolIds = new Map<string, string[]>();
   let callNumber = 0;
@@ -52,10 +60,10 @@ function providerMessages(system: string, contents: ProviderMessage[]): OpenAIMe
       const calls = item.parts.flatMap((part) => {
         const call = part.functionCall;
         if (!call || typeof call !== "object") return [];
-        const functionCall = call as { name?: unknown; args?: unknown };
+        const functionCall = call as { name?: unknown; args?: unknown; id?: unknown };
         if (typeof functionCall.name !== "string") return [];
         callNumber += 1;
-        const id = "call_" + callNumber;
+        const id = typeof functionCall.id === "string" && functionCall.id ? functionCall.id : "call_" + callNumber;
         const queue = toolIds.get(functionCall.name) ?? [];
         queue.push(id);
         toolIds.set(functionCall.name, queue);
@@ -81,7 +89,12 @@ function providerMessages(system: string, contents: ProviderMessage[]): OpenAIMe
       const toolCallId = queue.shift();
       if (!toolCallId) continue;
       toolIds.set(functionResponse.name, queue);
-      messages.push({ role: "tool", tool_call_id: toolCallId, content: JSON.stringify(functionResponse.response ?? {}) });
+      messages.push({
+        role: "tool",
+        tool_call_id: toolCallId,
+        content: JSON.stringify(functionResponse.response ?? {}),
+        ...(includeToolName ? { name: functionResponse.name } : {}),
+      });
     }
   }
 
@@ -94,24 +107,25 @@ const tools = chatToolDeclarations.map((declaration) => ({
     name: declaration.name,
     description: declaration.description,
     parameters: openAISchema(declaration.parameters),
-    strict: false,
   },
 }));
+const openAITools = tools.map((tool) => ({ ...tool, function: { ...tool.function, strict: false } }));
 
-export async function requestOpenAI(input: { system: string; contents: ProviderMessage[] }): Promise<ProviderResult> {
-  if (!env.OPENAI_API_KEY) throw new Error("OpenAI provider is not configured");
+async function requestCompletion(input: ChatInput, config: CompletionConfig): Promise<ProviderResult> {
+  const { provider, endpoint, apiKey, model } = config;
+  if (!apiKey) throw new Error(provider + " provider is not configured");
 
-  const response = await fetch("https://api.openai.com/v1/chat/completions", {
+  const response = await fetch(endpoint, {
     method: "POST",
     headers: {
       "content-type": "application/json",
-      authorization: "Bearer " + env.OPENAI_API_KEY,
+      authorization: "Bearer " + apiKey,
     },
     signal: AbortSignal.timeout(20_000),
     body: JSON.stringify({
-      model: env.OPENAI_MODEL,
-      messages: providerMessages(input.system, input.contents),
-      tools,
+      model,
+      messages: providerMessages(input.system, input.contents, provider === "Groq"),
+      tools: provider === "OpenAI" ? openAITools : tools,
       tool_choice: "auto",
       parallel_tool_calls: false,
       max_completion_tokens: 700,
@@ -119,12 +133,12 @@ export async function requestOpenAI(input: { system: string; contents: ProviderM
     }),
   });
 
-  if (!response.ok) throw Object.assign(new Error("OpenAI request failed with status " + response.status), { status: response.status });
+  if (!response.ok) throw Object.assign(new Error(provider + " request failed with status " + response.status), { status: response.status });
   const parsed = responseSchema.safeParse(await response.json());
-  if (!parsed.success) throw new Error("OpenAI returned an invalid response");
+  if (!parsed.success) throw new Error(provider + " returned an invalid response");
   const payload = parsed.data;
   const choice = payload.choices?.[0];
-  if (!choice?.message) throw new Error("OpenAI returned an invalid response");
+  if (!choice?.message) throw new Error(provider + " returned an invalid response");
 
   const calls: ProviderToolCall[] = [];
   for (const toolCall of choice.message.tool_calls ?? []) {
@@ -134,9 +148,9 @@ export async function requestOpenAI(input: { system: string; contents: ProviderM
     try {
       args = JSON.parse(toolCall.function?.arguments ?? "{}");
     } catch {
-      throw new Error("OpenAI returned invalid function arguments");
+      throw new Error(provider + " returned invalid function arguments");
     }
-    calls.push({ name, args });
+    calls.push({ name, args, ...(provider === "Groq" && toolCall.id ? { id: toolCall.id } : {}) });
   }
 
   return {
@@ -148,5 +162,34 @@ export async function requestOpenAI(input: { system: string; contents: ProviderM
   };
 }
 
+export function requestOpenAI(input: ChatInput): Promise<ProviderResult> {
+  return requestCompletion(input, {
+    provider: "OpenAI",
+    endpoint: "https://api.openai.com/v1/chat/completions",
+    apiKey: env.OPENAI_API_KEY,
+    model: env.OPENAI_MODEL,
+  });
+}
+
+export async function requestGroq(input: ChatInput): Promise<ProviderResult> {
+  const models = [...new Set([env.GROQ_MODEL, ...env.GROQ_FALLBACK_MODELS])];
+  for (const [index, model] of models.entries()) {
+    try {
+      return await requestCompletion(input, {
+        provider: "Groq",
+        endpoint: "https://api.groq.com/openai/v1/chat/completions",
+        apiKey: env.GROQ_API_KEY,
+        model,
+      });
+    } catch (error) {
+      const status = error instanceof Error && "status" in error ? error.status : undefined;
+      const canFallback = typeof status === "number" && (status === 404 || status === 429 || status >= 500);
+      if (!canFallback || index === models.length - 1) throw error;
+    }
+  }
+  throw new Error("Groq model is not configured");
+}
+
 export const openAIProvider: AIProvider = { chat: requestOpenAI };
+export const groqProvider: AIProvider = { chat: requestGroq };
 

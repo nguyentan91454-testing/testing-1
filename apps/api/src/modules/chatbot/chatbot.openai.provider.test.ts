@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../config/env.js", () => ({ env: { OPENAI_API_KEY: "test-key", OPENAI_MODEL: "gpt-4o-mini" } }));
-const { requestOpenAI } = await import("./chatbot.openai.provider.js");
+vi.mock("../../config/env.js", () => ({ env: {
+  OPENAI_API_KEY: "test-key",
+  OPENAI_MODEL: "gpt-4o-mini",
+  GROQ_API_KEY: "test-groq-key",
+  GROQ_MODEL: "openai/gpt-oss-120b",
+  GROQ_FALLBACK_MODELS: ["openai/gpt-oss-20b"],
+} }));
+const { requestGroq, requestOpenAI } = await import("./chatbot.openai.provider.js");
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -67,5 +73,61 @@ describe("OpenAI provider adapter", () => {
     }), { status: 200 })));
 
     await expect(requestOpenAI({ system: "system", contents: [] })).rejects.toThrow("OpenAI returned invalid function arguments");
+  });
+});
+
+describe("Groq provider adapter", () => {
+  it("looks up a store product and sends the tool result with Groq's call ID", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ choices: [{
+        message: { tool_calls: [{ id: "call_groq1", function: { name: "search_products", arguments: '{"q":"đèn","maxPrice":500000}' } }] },
+        finish_reason: "tool_calls",
+      }] }))
+      .mockResolvedValueOnce(Response.json({
+        choices: [{ message: { content: "Đèn Bàn Gỗ có giá 450.000 đồng." } }],
+        usage: { prompt_tokens: 65, completion_tokens: 12 },
+      }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const user = { role: "user" as const, parts: [{ text: "Tìm đèn dưới 500.000 ₫" }] };
+    const first = await requestGroq({ system: "Tư vấn mua sắm", contents: [user] });
+    expect(first.calls).toEqual([{ id: "call_groq1", name: "search_products", args: { q: "đèn", maxPrice: 500000 } }]);
+    const products = [{ name: "Đèn Bàn Gỗ", minPriceVnd: 450000 }];
+    const final = await requestGroq({ system: "Tư vấn mua sắm", contents: [
+      user,
+      { role: "model", parts: [{ functionCall: first.calls[0] }] },
+      { role: "user", parts: [{ functionResponse: { name: "search_products", response: { products } } }] },
+    ] });
+
+    const [url, request] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const followup = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body));
+    const body = JSON.parse(String(request.body));
+    expect(url).toBe("https://api.groq.com/openai/v1/chat/completions");
+    expect(request.headers).toMatchObject({ authorization: "Bearer test-groq-key" });
+    expect(body.model).toBe("openai/gpt-oss-120b");
+    expect(body.tools).toContainEqual({
+      type: "function",
+      function: { name: "search_products", description: expect.any(String), parameters: expect.objectContaining({ type: "object" }) },
+    });
+    expect(followup.messages[2].tool_calls[0].id).toBe("call_groq1");
+    expect(followup.messages[3]).toEqual({
+      role: "tool", name: "search_products", tool_call_id: "call_groq1", content: JSON.stringify({ products }),
+    });
+    expect(final).toMatchObject({ text: "Đèn Bàn Gỗ có giá 450.000 đồng.", inputTokens: 65, outputTokens: 12 });
+  });
+
+  it("tries the fallback model after a rate limit and stops on an invalid key", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 429 }))
+      .mockResolvedValueOnce(Response.json({ choices: [{ message: { content: "Xin chào" } }] }))
+      .mockResolvedValueOnce(new Response(null, { status: 401 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const input = { system: "Tư vấn mua sắm", contents: [] };
+    await expect(requestGroq(input)).resolves.toMatchObject({ text: "Xin chào" });
+    const fallback = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body));
+    expect(fallback.model).toBe("openai/gpt-oss-20b");
+    await expect(requestGroq(input)).rejects.toMatchObject({ status: 401 });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });

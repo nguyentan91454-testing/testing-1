@@ -4,7 +4,7 @@ import { env } from "../../config/env.js";
 import { prisma } from "../../lib/prisma.js";
 import { limitedModeText, systemPrompt } from "./chatbot.prompts.js";
 import { geminiProvider, type ProviderMessage, type ProviderToolCall } from "./chatbot.provider.js";
-import { openAIProvider } from "./chatbot.openai.provider.js";
+import { groqProvider, openAIProvider } from "./chatbot.openai.provider.js";
 import { executeChatTool, type ChatToolContext } from "./chat.tools.js";
 
 const defaultPolicy = {
@@ -173,16 +173,53 @@ function providerHistory(messages: Array<{ role: "USER" | "ASSISTANT" | "TOOL"; 
   return messages.flatMap((message) => message.role === "TOOL" ? [] : [{ role: message.role === "USER" ? "user" as const : "model" as const, parts: [{ text: message.content }] }]);
 }
 
-async function executeCalls(calls: ProviderToolCall[], context: ChatToolContext) {
+function catalogSlug(value: string) {
+  return value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d")
+    .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+}
+
+type CatalogLabel = { name: string; slug: string };
+type CatalogFilters = Record<"category" | "space" | "style", CatalogLabel[]>;
+const categoryAliases = new Map([["trang-tri", "home-decor"], ["do-trang-tri", "home-decor"],
+  ["gia-dung", "home-appliances"], ["do-gia-dung", "home-appliances"]]);
+
+function searchFilters(args: Record<string, unknown>, catalog: CatalogFilters) {
+  const filters = { ...args };
+  const unknownFilters: string[] = [];
+  for (const field of ["category", "space", "style"] as const) {
+    const value = filters[field];
+    if (typeof value !== "string" || !value.trim()) continue;
+    const slug = catalogSlug(value);
+    const alias = field === "category" ? categoryAliases.get(slug) : undefined;
+    const label = catalog[field].find((entry) => entry.slug === slug || catalogSlug(entry.name) === slug)
+      ?? catalog[field].find((entry) => entry.slug === alias);
+    if (label) {
+      filters[field] = label.slug;
+    } else if (field === "style") {
+      delete filters[field];
+      unknownFilters.push(value);
+    }
+  }
+  return { filters, unknownFilters };
+}
+
+async function executeCalls(calls: ProviderToolCall[], context: ChatToolContext, catalog: CatalogFilters) {
   const callLog: Array<{ name: string; args: unknown; result: unknown }> = [];
   const responses: Array<Record<string, unknown>> = [];
   for (const call of calls) {
     try {
-      const result = await executeChatTool(call.name, call.args, context);
-      callLog.push({ name: call.name, args: call.args, result });
-      responses.push({ functionResponse: { name: call.name, response: { result } } });
+      const { filters, unknownFilters } = call.name === "search_products" && call.args && typeof call.args === "object" && !Array.isArray(call.args)
+        ? searchFilters(call.args as Record<string, unknown>, catalog)
+        : { filters: call.args, unknownFilters: [] };
+      const result = await executeChatTool(call.name, filters, context);
+      callLog.push({ name: call.name, args: filters, result });
+      const note = unknownFilters.length ? "Catalog chưa có các nhãn phong cách này. Kết quả giữ các bộ lọc còn lại. Chỉ nêu đặc điểm phong cách được xác minh từ sản phẩm." : undefined;
+      responses.push({ functionResponse: { name: call.name, response: { result, ...(note ? { note } : {}) } } });
     } catch (error) {
-      const message = error instanceof z.ZodError ? "Tham số tool không hợp lệ." : "Không thể hoàn thành thao tác tra cứu.";
+      const fields = error instanceof z.ZodError ? error.issues.map(({ path }) => path.join(".")).filter(Boolean) : [];
+      const message = error instanceof z.ZodError
+        ? `Tham số tool không hợp lệ${fields.length ? ` (${fields.join(", ")})` : ""}. Hãy sửa bộ lọc trước khi thử lại.`
+        : "Không thể hoàn thành thao tác tra cứu.";
       const result = { error: message };
       callLog.push({ name: call.name, args: call.args, result });
       responses.push({ functionResponse: { name: call.name, response: result } });
@@ -197,9 +234,14 @@ export async function generateChatAnswer(input: {
   context: ChatToolContext;
   policy: ChatPolicy;
 }): Promise<{ answer: string; limitedMode: boolean; tokensIn: number; tokensOut: number; toolCalls: unknown[] }> {
-  const provider = env.AI_PROVIDER === "openai" ? openAIProvider : geminiProvider;
-  const providerConfigured = env.AI_PROVIDER === "openai" ? Boolean(env.OPENAI_API_KEY) : env.AI_PROVIDER === "gemini" && Boolean(env.GEMINI_API_KEY);
-  if (!providerConfigured) {
+  const providers = {
+    mock: null,
+    gemini: env.GEMINI_API_KEY ? geminiProvider : null,
+    openai: env.OPENAI_API_KEY ? openAIProvider : null,
+    groq: env.GROQ_API_KEY ? groqProvider : null,
+  };
+  const provider = providers[env.AI_PROVIDER];
+  if (!provider) {
     return { answer: await limitedAnswer(input.context, input.message), limitedMode: true, tokensIn: 0, tokensOut: 0, toolCalls: [] };
   }
 
@@ -207,8 +249,17 @@ export async function generateChatAnswer(input: {
   const toolCalls: unknown[] = [];
   let totalInput = 0;
   let totalOutput = 0;
-  const roomTypes = await prisma.lightingRule.findMany({ select: { roomType: true }, orderBy: { roomType: "asc" } });
-  const system = `${buildContext(input.policy, input.context)}\nCác roomType hợp lệ để gọi calculate_lighting: ${roomTypes.map(({ roomType }) => roomType).join(", ") || "chưa có cấu hình"}.`;
+  const labelSelect = { select: { name: true, slug: true }, orderBy: { sortOrder: "asc" as const } };
+  const [roomTypes, category, space, style] = await Promise.all([
+    prisma.lightingRule.findMany({ select: { roomType: true }, orderBy: { roomType: "asc" } }),
+    prisma.category.findMany({ ...labelSelect, where: { isActive: true } }),
+    prisma.space.findMany(labelSelect),
+    prisma.style.findMany(labelSelect),
+  ]);
+  const catalog = { category, space, style };
+  const catalogContext = Object.entries(catalog).map(([field, labels]) =>
+    `${field}: ${labels.map(({ name, slug }) => `${slug} (${name})`).join(", ") || "chưa có nhãn"}`).join("\n");
+  const system = `${buildContext(input.policy, input.context)}\nDanh mục catalog của cửa hàng (mã và tên):\n${catalogContext}\nCác roomType hợp lệ để gọi calculate_lighting: ${roomTypes.map(({ roomType }) => roomType).join(", ") || "chưa có cấu hình"}.`;
   let toolCallCount = 0;
   for (let turn = 0; turn < 5; turn += 1) {
     const estimatedInput = Math.ceil((system.length + contents.reduce((size, item) => size + JSON.stringify(item).length, 0)) / 3.5);
@@ -233,8 +284,8 @@ export async function generateChatAnswer(input: {
       const acceptedCalls = result.calls.slice(0, remainingCalls);
       if (acceptedCalls.length === 0) return { answer: await limitedAnswer(input.context, input.message), limitedMode: true, tokensIn: totalInput, tokensOut: totalOutput, toolCalls };
       toolCallCount += acceptedCalls.length;
-      contents.push({ role: "model", parts: acceptedCalls.map((call) => ({ functionCall: { name: call.name, args: call.args } })) });
-      const executed = await executeCalls(acceptedCalls, input.context);
+      contents.push({ role: "model", parts: acceptedCalls.map((call) => ({ functionCall: call })) });
+      const executed = await executeCalls(acceptedCalls, input.context, catalog);
       toolCalls.push(...executed.callLog);
       contents.push({ role: "user", parts: executed.responses });
     } catch (error) {

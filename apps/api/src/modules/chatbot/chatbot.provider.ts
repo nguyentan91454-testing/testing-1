@@ -3,7 +3,7 @@ import { z } from "zod";
 import { chatToolDeclarations } from "./chat.tools.js";
 
 export type ProviderMessage = { role: "user" | "model"; parts: Array<Record<string, unknown>> };
-export type ProviderToolCall = { name: string; args: unknown };
+export type ProviderToolCall = { name: string; args: unknown; id?: string };
 export type ProviderResult = { text: string; calls: ProviderToolCall[]; inputTokens: number; outputTokens: number; blocked: boolean };
 export interface AIProvider {
   chat(input: { system: string; contents: ProviderMessage[] }): Promise<ProviderResult>;
