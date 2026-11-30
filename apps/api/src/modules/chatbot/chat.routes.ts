@@ -98,7 +98,7 @@ chatRouter.post("/messages", optionalCustomer, chatIpLimiter, orderLookupLimiter
     const products = generated.toolCalls.flatMap((entry) => {
       if (!entry || typeof entry !== "object") return [];
       const call = entry as { name?: unknown; result?: unknown };
-      if (!(["search_products", "recommend_products"].includes(String(call.name)))) return [];
+      if (!(["search_products", "recommend_products", "best_selling_products"].includes(String(call.name)))) return [];
       const result = call.result && typeof call.result === "object" ? call.result as { products?: unknown; product?: unknown } : {};
       const candidates = Array.isArray(result.products) ? result.products : result.product ? [result.product] : [];
       return candidates.flatMap((candidate) => {

@@ -99,6 +99,53 @@ afterEach(() => {
 });
 
 describe("chat message endpoint", () => {
+  it("continues the bestseller conversation for both lamp styles without calling Groq", async () => {
+    aiEnv.AI_PROVIDER = "groq";
+    aiEnv.GROQ_API_KEY = "test-groq-key";
+    const realFetch = globalThis.fetch;
+    const providerFetch = vi.fn().mockRejectedValue(new Error("Unexpected provider request"));
+    vi.stubGlobal("fetch", providerFetch);
+    const post = (message: string) => realFetch(`${baseUrl}/chat/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ message }),
+    });
+    const askBestSellers = "shop mình có món nào bán chạy không ?";
+    prismaMock.$queryRaw.mockResolvedValueOnce([{ productId: "product-id", quantity: 3 }]);
+    const initial = await post(askBestSellers);
+    await expect(initial.json()).resolves.toMatchObject({
+      data: { limitedMode: false, answer: expect.stringContaining("đơn đã giao"), products: [{ slug: "den-op-tran" }] },
+    });
+    prismaMock.chatMessage.findMany.mockResolvedValue([{ role: "USER", content: askBestSellers }]);
+    const chooseLamps = await post("đèn cổ điển");
+    const clarification = "Bạn muốn xem đèn Indochine, đèn Bắc Âu hay cả hai?";
+    await expect(chooseLamps.json()).resolves.toMatchObject({ data: { limitedMode: false, answer: clarification } });
+
+    prismaMock.chatMessage.findMany.mockResolvedValue([
+      { role: "ASSISTANT", content: clarification },
+      { role: "USER", content: "đèn cổ điển" },
+    ]);
+    prismaMock.$queryRaw.mockResolvedValue([]);
+    const baseProduct = (await prismaMock.product.findMany())[0];
+    const lamp = (slug: string, name: string) => ({ ...baseProduct, id: slug, slug, name });
+    const indochine = lamp("den-indochine", "Đèn gỗ Indochine");
+    const scandinavian = lamp("den-bac-au", "Đèn tre Bắc Âu");
+    prismaMock.product.findMany.mockImplementation(async ({ where }: {
+      where: { styles: { some: { style: { slug: { in: string[] } } } } };
+    }) => [where.styles.some.style.slug.in.includes("indochine") ? indochine : scandinavian]);
+
+    const both = await post("cả 2");
+    expect(both.status).toBe(200);
+    await expect(both.json()).resolves.toMatchObject({
+      data: {
+        limitedMode: false,
+        answer: expect.stringContaining("chưa có đơn đèn đã giao"),
+        products: [{ slug: "den-indochine" }, { slug: "den-bac-au" }],
+      },
+    });
+    expect(providerFetch).not.toHaveBeenCalled();
+  });
+
   it("uses the living-room request and budget even when Groq asks for an invalid style and too many products", async () => {
     aiEnv.AI_PROVIDER = "groq";
     aiEnv.GROQ_API_KEY = "test-groq-key";

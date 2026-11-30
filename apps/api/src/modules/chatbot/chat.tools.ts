@@ -54,8 +54,43 @@ const productSummary = {
   variants: { where: { isAvailable: true, stockQty: { gt: 0 } }, take: 8, select: { id: true, sku: true, priceVnd: true, stockQty: true, attributes: { take: 30, select: { attribute: { select: { key: true } }, value: true } } } },
 };
 
-function compactProduct(product: { description: string; variants: Array<unknown>; attributes: Array<unknown> }) {
+function compactProduct<T extends { description: string; variants: Array<unknown>; attributes: Array<unknown> }>(product: T) {
   return { ...product, description: product.description.slice(0, 1000), variants: product.variants.slice(0, 8), attributes: product.attributes.slice(0, 30) };
+}
+
+export async function findBestSellingProducts(classicLampStyles?: string[]) {
+  const lampFilter: Prisma.ProductWhereInput = classicLampStyles ? {
+    categories: { some: { category: { isActive: true, slug: { startsWith: "den-" } } } },
+    styles: { some: { style: { slug: { in: classicLampStyles } } } },
+  } : {};
+  const where: Prisma.ProductWhereInput = {
+    ...lampFilter,
+    status: "ACTIVE",
+    isActive: true,
+    variants: { some: { isAvailable: true, stockQty: { gt: 0 } } },
+  };
+  const candidates = await prisma.product.findMany({
+    where,
+    select: { id: true },
+    orderBy: [{ minPriceVnd: "asc" }, { slug: "asc" }],
+  });
+  if (!candidates.length) return { products: [], rankedBySales: false };
+
+  const productIds = Prisma.join(candidates.map(({ id }) => Prisma.sql`${id}::uuid`));
+  const sales = await prisma.$queryRaw<Array<{ productId: string; quantity: number }>>(Prisma.sql`
+    SELECT v.product_id AS "productId", SUM(oi.quantity)::int AS quantity
+    FROM order_items oi
+    JOIN orders o ON o.id = oi.order_id
+    JOIN variants v ON v.id = oi.variant_id
+    WHERE o.order_status = 'DELIVERED' AND v.product_id IN (${productIds})
+    GROUP BY v.product_id
+    ORDER BY quantity DESC, v.product_id
+    LIMIT 5
+  `);
+  const ids = sales.length ? sales.map(({ productId }) => productId) : candidates.slice(0, 5).map(({ id }) => id);
+  const products = await prisma.product.findMany({ where: { ...where, id: { in: ids } }, select: productSummary });
+  const byId = new Map(products.map((product) => [product.id, compactProduct(product)]));
+  return { products: ids.flatMap((id) => byId.get(id) ?? []), rankedBySales: sales.length > 0 };
 }
 
 function productWhere(input: z.infer<typeof searchProductsSchema>): Prisma.ProductWhereInput {

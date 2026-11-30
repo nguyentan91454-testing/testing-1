@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ensureDemoProductImage } from "../../../prisma/demo-images.js";
@@ -7,35 +8,52 @@ const { config } = vi.hoisted(() => ({ config: { R2_PUBLIC_BASE_URL: "" } }));
 vi.mock("../../config/env.js", () => ({ env: config }));
 beforeEach(() => { config.R2_PUBLIC_BASE_URL = ""; });
 
-describe("catalog image URLs", () => {
-  const localPath = "/images/scenes/photo-1556911220-e15b29be8c8f.jpg";
-  const product = { id: "sample", name: "Test product" };
+const product = { id: "sample", name: "Test product" };
+const image = { slug: "test-product", file: "test-product.webp", sourceUrl: "https://example.com/test-product", license: "CC BY 4.0" };
+const catalogPath = "/images/catalog/test-product.webp";
+const scenePath = "/images/scenes/photo-1556911220-e15b29be8c8f.jpg";
 
-  it("seeds a portable local path and retains its source and license without R2", async () => {
-    const upsert = vi.fn();
-    const prisma = { productImage: { findFirst: vi.fn().mockResolvedValue(null), upsert } } as unknown as PrismaClient;
-    await ensureDemoProductImage(prisma, product, "bep");
-    expect(upsert).toHaveBeenCalledWith(expect.objectContaining({
-      update: {}, create: expect.objectContaining({ url: localPath, sourceUrl: expect.stringContaining("unsplash.com"), license: expect.stringContaining("Unsplash License") }),
+function imageClient(records: Array<{ id: string; kind: string; url: string }>) {
+  const productImage = { findMany: vi.fn().mockResolvedValue(records), upsert: vi.fn(), update: vi.fn() };
+  const $transaction = (work: (tx: { productImage: typeof productImage }) => Promise<void>) => work({ productImage });
+  return { productImage, prisma: { $transaction } as unknown as PrismaClient };
+}
+
+describe("catalog image URLs", () => {
+  it("seeds a product image with its source and license", async () => {
+    const { prisma, productImage } = imageClient([]);
+    await ensureDemoProductImage(prisma, product, image);
+    expect(productImage.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      create: expect.objectContaining({ url: catalogPath, kind: "product", sourceUrl: image.sourceUrl, license: image.license }),
     }));
-    expect(publicCatalogImageUrl(localPath)).toBe(localPath);
   });
 
-  it("resolves bundled images to the configured R2 origin without changing metadata", () => {
+  it("keeps demo product photos on the storefront while resolving scene images to R2", () => {
     config.R2_PUBLIC_BASE_URL = "https://pub-example.r2.dev";
-    const metadata = { sourceUrl: "https://images.unsplash.com/example", license: "Unsplash License", author: null };
-    expect(publicCatalogImage({ url: localPath, ...metadata })).toEqual({
+    const metadata = { sourceUrl: image.sourceUrl, license: image.license, author: null };
+    expect(publicCatalogImage({ url: scenePath, ...metadata })).toEqual({
       url: config.R2_PUBLIC_BASE_URL + "/scenes/photo-1556911220-e15b29be8c8f.jpg",
       ...metadata,
     });
+    expect(publicCatalogImageUrl(catalogPath)).toBe(catalogPath);
     expect(publicCatalogImageUrl(metadata.sourceUrl)).toBe(metadata.sourceUrl);
   });
 
-  it("does not replace an image already stored for a product", async () => {
-    config.R2_PUBLIC_BASE_URL = "https://pub-example.r2.dev";
-    const upsert = vi.fn();
-    const prisma = { productImage: { findFirst: vi.fn().mockResolvedValue({ id: "existing-image" }), upsert } } as unknown as PrismaClient;
-    await ensureDemoProductImage(prisma, product, "bep");
-    expect(upsert).not.toHaveBeenCalled();
+  it("replaces the legacy seed image in place", async () => {
+    const hash = createHash("sha256").update("demo-scene:" + product.id).digest("hex");
+    const id = [hash.slice(0, 8), hash.slice(8, 12), hash.slice(12, 16), hash.slice(16, 20), hash.slice(20, 32)].join("-");
+    const { prisma, productImage } = imageClient([{ id, kind: "scene", url: scenePath }]);
+    await ensureDemoProductImage(prisma, product, image);
+    expect(productImage.update).toHaveBeenCalledWith({
+      where: { id }, data: expect.objectContaining({ url: catalogPath, kind: "product" }),
+    });
+    expect(productImage.upsert).not.toHaveBeenCalled();
+  });
+
+  it("keeps an existing custom product image", async () => {
+    const { prisma, productImage } = imageClient([{ id: "custom", kind: "product", url: "https://example.com/custom.jpg" }]);
+    await ensureDemoProductImage(prisma, product, image);
+    expect(productImage.upsert).not.toHaveBeenCalled();
+    expect(productImage.update).not.toHaveBeenCalled();
   });
 });

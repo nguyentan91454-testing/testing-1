@@ -2,8 +2,8 @@
 
 ## Nguyên nhân và cách sửa
 
-- Database ban đầu có 33 sản phẩm nhưng không có bản ghi trong bảng images. Seed hiện bổ sung ảnh không gian minh họa cho các sản phẩm mẫu chưa có ảnh.
-- Bảy ảnh catalog dùng lại cho scene và banner nằm trong `apps/web/public/images/scenes`. Khi đặt `R2_PUBLIC_BASE_URL`, API trả URL R2 cho các đường dẫn ảnh local của catalog, giỏ hàng, bộ lọc không gian/phong cách và chatbot. Bản build web dùng cùng biến để tải scene và banner.
+- Seed gán ảnh tham khảo theo mã sản phẩm cho 55 mặt hàng demo. Hình được phục vụ từ thư mục `apps/web/public/images/catalog` của storefront.
+- Bảy ảnh scene và banner nằm trong `apps/web/public/images/scenes`. Khi đặt `R2_PUBLIC_BASE_URL`, API và web dùng URL R2 cho ảnh scene. Các ảnh sản phẩm trong `/images/catalog/` dùng đường dẫn tương đối trên storefront.
 - Ảnh Google có lúc trả HTTP 429. Trang hồ sơ, trang sửa hồ sơ và menu dùng chung CustomerAvatar: thử API nội bộ, sau đó thử URL Google không gửi referrer, cuối cùng hiện biểu tượng tài khoản nếu vẫn lỗi.
 - Trang `/account/edit` nhận JPEG, PNG hoặc WebP tối đa 5 MB và kiểm tra chữ ký file. Khi API có đủ thông tin R2, ảnh tải lên được lưu vào bucket riêng tư. Nếu thiếu cấu hình, API dùng `apps/api/uploads/avatars` như trước.
 
@@ -11,9 +11,9 @@
 
 ## Phạm vi ảnh catalog
 
-Ảnh mới thêm là **ảnh không gian minh họa**, không phải ảnh chụp từng sản phẩm. Bản ghi dùng kind=scene và nhãn thẻ sản phẩm nêu rõ điều này. Có thể thay bằng ảnh sản phẩm gốc trong Admin khi có tư liệu. Seed không ghi đè ảnh đã có và không tạo bản ghi trùng khi chạy lại.
+Ảnh catalog minh họa đúng loại mặt hàng và các đặc điểm nhìn thấy trong mô tả demo. Nguồn và tình trạng giấy phép nằm trong `original-sources.json` và `additions-sources.json` cạnh các file ảnh. Thông số, mã hàng và giá do catalog demo quy định.
 
-Nguồn và giấy phép từng ảnh local được lưu tại apps/web/public/images/scenes/sources.json. Metadata catalog lưu sourceUrl và Unsplash License; không suy đoán tên tác giả.
+Seed cập nhật ảnh không gian do seed cũ tạo ngay trên bản ghi ảnh hiện có. Sản phẩm có ảnh do quản trị viên gán giữ ảnh đó.
 
 ## Chuyển ảnh lên Cloudflare R2
 
@@ -36,5 +36,5 @@ Hai script bỏ qua object đã có, báo lỗi nếu checksum đã lưu khác v
 ## Công cụ
 
 - Tải lại bộ ảnh không gian nếu thiếu file: node scripts/sync-demo-images.mjs.
-- Chỉ bổ sung ảnh cho các SKU demo HA-*, HD-* và ba SKU đèn ban đầu, không chạy lại toàn bộ seed: pnpm --filter @commerce/api exec tsx prisma/seed-images.ts.
-- pnpm dev cũng bổ sung ảnh còn thiếu qua seed thông thường.
+- Cập nhật riêng ảnh cho các sản phẩm demo đã có trong database bằng `pnpm --filter @commerce/api exec tsx prisma/seed-images.ts`.
+- `pnpm db:seed` bổ sung catalog, ảnh và dữ liệu demo. `pnpm dev` cũng chạy seed khi khởi động.

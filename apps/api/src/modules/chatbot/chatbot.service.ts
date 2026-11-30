@@ -5,7 +5,7 @@ import { prisma } from "../../lib/prisma.js";
 import { limitedModeText, systemPrompt } from "./chatbot.prompts.js";
 import { geminiProvider, type ProviderMessage, type ProviderToolCall } from "./chatbot.provider.js";
 import { groqProvider, openAIProvider } from "./chatbot.openai.provider.js";
-import { executeChatTool, type ChatToolContext } from "./chat.tools.js";
+import { executeChatTool, findBestSellingProducts, type ChatToolContext } from "./chat.tools.js";
 
 const defaultPolicy = {
   dailyBudgetMicroUsd: 350_000,
@@ -180,8 +180,64 @@ function catalogSlug(value: string) {
 
 type CatalogLabel = { name: string; slug: string };
 type CatalogFilters = Record<"category" | "space" | "style", CatalogLabel[]>;
+type ChatHistory = Parameters<typeof providerHistory>[0];
 const categoryAliases = new Map([["trang-tri", "home-decor"], ["do-trang-tri", "home-decor"],
   ["gia-dung", "home-appliances"], ["do-gia-dung", "home-appliances"]]);
+
+async function bestSellerAnswer(message: string, history: ChatHistory) {
+  const query = catalogSlug(message);
+  const bestseller = /(?:^|-)(?:ban-chay|best-?sellers?)(?:-|$)/;
+  const classicLamp = /(?:^|-)den-co-dien(?:-|$)/;
+  const styles = [
+    { slug: "indochine", label: "Indochine" },
+    { slug: "bac-au", label: "Bắc Âu" },
+  ];
+  const bothChoices = /^(?:ca-(?:2|hai)(?:-phong-cach)?|(?:2|hai)-phong-cach|tat-ca(?:-ca-hai)?|both)$/;
+  const previousMessages = history.slice(0, -1);
+  // A customer can repeat the same choice after the old limited-mode reply.
+  while (previousMessages.at(-1)?.content.startsWith(limitedModeText)
+    && bothChoices.test(catalogSlug(previousMessages.at(-2)?.content ?? ""))) previousMessages.splice(-2);
+  const previousRequest = previousMessages.filter(({ role }) => role === "USER").at(-1);
+  const previousReply = previousMessages.at(-1);
+  const previousTopic = catalogSlug(previousRequest?.content ?? "");
+  const offeredStyles = catalogSlug(previousReply?.content ?? "");
+  const selectedStyles = styles.filter(({ slug }) => query === slug);
+  const bothStyles = bothChoices.test(query);
+  const choseOfferedStyles = classicLamp.test(previousTopic) && previousReply?.role === "ASSISTANT"
+    && styles.every(({ slug }) => offeredStyles.includes(slug)) && (bothStyles || selectedStyles.length > 0);
+  const askedForClassicLamps = classicLamp.test(query) && (bestseller.test(query) || bestseller.test(previousTopic));
+  const generalBestsellers = /^(?:(?:shop|cua-hang)(?:-minh)?-)?(?:co-(?:mon|san-pham|mat-hang)-(?:nao-)?)?ban-chay(?:-nhat)?(?:-khong)?$/
+    .test(query.replace(/-(?:a|vay)$/, ""));
+  if (!choseOfferedStyles && !askedForClassicLamps && !generalBestsellers) return null;
+
+  const makeAnswer = (answer: string, toolCalls: unknown[] = []) => ({
+    answer, toolCalls, limitedMode: false, tokensIn: 0, tokensOut: 0,
+  });
+  if (askedForClassicLamps) return makeAnswer("Bạn muốn xem đèn Indochine, đèn Bắc Âu hay cả hai?");
+
+  const selected = choseOfferedStyles ? (bothStyles ? styles : selectedStyles) : [];
+  if (selected.length === 2) {
+    const groups = await Promise.all(selected.map(async ({ slug, label }) => ({
+      label, ...await findBestSellingProducts([slug]),
+    })));
+    const lines = groups.map(({ label, products, rankedBySales }) => {
+      if (!products.length) return `${label} hiện chưa có đèn còn hàng.`;
+      if (!rankedBySales) return `${label} chưa có đơn đèn đã giao. Các mẫu còn hàng để tham khảo gồm ${products.slice(0, 2).map(({ name }) => name).join(", ")}.`;
+      return `Đèn ${label} có số lượng bán cao nhất trong các đơn đã giao gồm ${products.slice(0, 2).map(({ name }) => name).join(", ")}.`;
+    });
+    const products = [...new Map(groups.flatMap((group) => group.products.slice(0, 2)).map((product) => [product.id, product])).values()];
+    return makeAnswer(lines.join("\n\n"), products.length
+      ? [{ name: "best_selling_products", args: { styles: selected.map(({ slug }) => slug) }, result: { products } }]
+      : []);
+  }
+  const result = await findBestSellingProducts(selected.length ? selected.map(({ slug }) => slug) : undefined);
+  const scope = selected.length ? `đèn ${selected.map(({ label }) => label).join(" và ")}` : "sản phẩm của shop";
+  if (!result.products.length) return makeAnswer(`Shop chưa có ${scope} nào còn hàng.`);
+  const answer = result.rankedBySales
+    ? `Đây là các ${scope} còn hàng, xếp theo số lượng trong các đơn đã giao.`
+    : `Shop chưa ghi nhận đơn đã giao cho các ${scope} còn hàng. Bạn có thể xem các mẫu dưới đây.`;
+  return makeAnswer(answer, [{ name: "best_selling_products", args: { styles: selected.map(({ slug }) => slug) }, result }]);
+}
 
 function searchFilters(args: Record<string, unknown>, catalog: CatalogFilters) {
   const filters = { ...args };
@@ -234,6 +290,9 @@ export async function generateChatAnswer(input: {
   context: ChatToolContext;
   policy: ChatPolicy;
 }): Promise<{ answer: string; limitedMode: boolean; tokensIn: number; tokensOut: number; toolCalls: unknown[] }> {
+  const bestSellers = await bestSellerAnswer(input.message, input.history);
+  if (bestSellers) return bestSellers;
+
   const providers = {
     mock: null,
     gemini: env.GEMINI_API_KEY ? geminiProvider : null,
