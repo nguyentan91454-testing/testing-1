@@ -8,6 +8,7 @@ import { logger } from "../../lib/logger.js";
 import { HttpError } from "../../http/errors.js";
 import { prisma } from "../../lib/prisma.js";
 import { renderOrderEmail, renderVerificationEmail, type OrderEmailType, type RenderedEmail } from "./email.templates.js";
+import { orderEmailImages, type InlineEmailImage } from "./email.order-images.js";
 import { createOrderTrackingToken, matchesOrderTrackingToken } from "../orders/mock-payment.js";
 
 const queueName = "send-order-emails";
@@ -52,14 +53,14 @@ export async function sendVerificationEmail(input: { email: string; name: string
   }
 }
 
-async function sendRenderedEmail(input: { to: string; rendered: RenderedEmail; idempotencyKey?: string }): Promise<string> {
+async function sendRenderedEmail(input: { to: string; rendered: RenderedEmail; attachments: InlineEmailImage[]; idempotencyKey?: string }): Promise<string> {
   if (env.GMAIL_USER && env.GMAIL_APP_PASSWORD) {
     const transport = nodemailer.createTransport({
       host: "smtp.gmail.com", port: 465, secure: true,
       auth: { user: env.GMAIL_USER, pass: env.GMAIL_APP_PASSWORD },
       connectionTimeout: 15_000, greetingTimeout: 10_000, socketTimeout: 15_000,
     });
-    const sent = await transport.sendMail({ from: { name: "Konyappi Shop", address: env.GMAIL_USER }, to: input.to, ...input.rendered });
+    const sent = await transport.sendMail({ from: { name: "Konyappi Shop", address: env.GMAIL_USER }, to: input.to, ...input.rendered, attachments: input.attachments });
     return typeof sent.messageId === "string" ? sent.messageId : "smtp";
   }
   if (env.RESEND_API_KEY) {
@@ -70,7 +71,18 @@ async function sendRenderedEmail(input: { to: string; rendered: RenderedEmail; i
         "Content-Type": "application/json",
         ...(input.idempotencyKey ? { "Idempotency-Key": input.idempotencyKey } : {}),
       },
-      body: JSON.stringify({ from: env.EMAIL_FROM, to: [input.to], subject: input.rendered.subject, html: input.rendered.html, text: input.rendered.text }),
+      body: JSON.stringify({
+        from: env.EMAIL_FROM,
+        to: [input.to],
+        ...input.rendered,
+        ...(input.attachments.length > 0 && {
+          attachments: input.attachments.map(({ filename, content, cid }) => ({
+            filename,
+            content: content.toString("base64"),
+            content_id: cid,
+          })),
+        }),
+      }),
       signal: AbortSignal.timeout(15_000),
     });
     const response = await result.json().catch(() => ({})) as { id?: unknown };
@@ -82,7 +94,7 @@ async function sendRenderedEmail(input: { to: string; rendered: RenderedEmail; i
       host: env.MAILPIT_SMTP_HOST, port: env.MAILPIT_SMTP_PORT, secure: false,
       connectionTimeout: 5_000, greetingTimeout: 5_000, socketTimeout: 5_000,
     });
-    const sent = await transport.sendMail({ from: env.EMAIL_FROM, to: input.to, ...input.rendered });
+    const sent = await transport.sendMail({ from: env.EMAIL_FROM, to: input.to, ...input.rendered, attachments: input.attachments });
     return typeof sent.messageId === "string" ? sent.messageId : "mailpit";
   }
   throw new Error("No transactional email provider is configured");
@@ -123,8 +135,36 @@ async function deliverEmail(logId: string): Promise<void> {
     const trackingUrl = matchesOrderTrackingToken(tracking.token, log.order.trackingTokenHash)
       ? `${env.APP_BASE_URL.replace(/\/$/, "")}/orders/track?code=${encodeURIComponent(log.order.code)}#token=${encodeURIComponent(tracking.token)}`
       : null;
-    const rendered = renderOrderEmail(type, { ...log.order, trackingUrl });
-    const providerId = await sendRenderedEmail({ to: log.order.email, rendered, idempotencyKey: log.id });
+    const items = log.order.items;
+    const imageUrls = new Map<string, string>();
+    if (type === "ORDER_CONFIRMATION") {
+      const variants = await prisma.variant.findMany({
+        where: { id: { in: items.filter((item) => !item.bundleId).map((item) => item.variantId) } },
+        select: {
+          id: true,
+          images: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }], take: 1, select: { url: true } },
+          product: {
+            select: {
+              images: { where: { variantId: null }, orderBy: [{ sortOrder: "asc" }, { id: "asc" }], take: 1, select: { url: true } },
+            },
+          },
+        },
+      });
+      for (const variant of variants) {
+        const url = variant.images[0]?.url ?? variant.product.images[0]?.url;
+        if (url) imageUrls.set(variant.id, url);
+      }
+    }
+    const { attachments, sources } = await orderEmailImages([...imageUrls.values()]);
+    const rendered = renderOrderEmail(type, {
+      ...log.order,
+      trackingUrl,
+      items: items.map((item) => {
+        const imageSrc = item.bundleId ? undefined : sources.get(imageUrls.get(item.variantId) ?? "");
+        return imageSrc ? { ...item, imageSrc } : item;
+      }),
+    });
+    const providerId = await sendRenderedEmail({ to: log.order.email, rendered, attachments, idempotencyKey: log.id });
     await prisma.emailLog.update({ where: { id: logId }, data: { status: "SENT", providerId, error: null } });
   } catch (error) {
     const message = error instanceof Error ? error.message.slice(0, 2000) : "Unknown email delivery error";

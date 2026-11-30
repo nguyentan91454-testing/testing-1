@@ -7,6 +7,22 @@ import { api } from "../lib/api";
 import { ProductGrid } from "../components/ProductGrid";
 import { usePageMeta } from "../hooks/usePageMeta";
 
+const categoryLabels = new Map([
+  ["den-ban", "Đèn bàn / Table Lamps"],
+  ["den-op-tran", "Đèn ốp trần / Flush Mount Ceiling Lights"],
+  ["den-tha", "Đèn thả / Pendant Lights"],
+  ["home-appliances", "Thiết bị gia dụng / Home Appliances"],
+  ["home-decor", "Đồ trang trí nhà cửa / Home Decor"],
+  ["kitchen-appliances", "Thiết bị nhà bếp / Kitchen Appliances"],
+  ["tabletop-decor", "Đồ trang trí bàn và kệ / Tabletop & Shelf Decor"],
+  ["air-care", "Thiết bị phòng khách và chăm sóc không khí / Living & Air Care"],
+  ["wall-decor", "Tranh treo tường và gương / Wall Art & Mirrors"],
+  ["home-textiles", "Đồ vải gia đình / Home Textiles"],
+  ["laundry-utility", "Thiết bị giặt giũ và tiện ích / Laundry & Utility"],
+  ["aromatherapy-greenery", "Hương thơm và cây xanh / Aromatherapy & Greenery"],
+  ["accent-furniture", "Nội thất tạo điểm nhấn / Accent Furniture"],
+]);
+
 export function ProductsPage() {
   usePageMeta("Đèn và đồ trang trí", "Tìm đèn theo phòng, phong cách, danh mục và khoảng giá.");
   const [searchParams, setSearchParams] = useSearchParams();
@@ -22,7 +38,7 @@ export function ProductsPage() {
     const next = new URLSearchParams(searchParams);
     if (value) next.set(key, value);
     else next.delete(key);
-    next.delete("page");
+    if (key !== "page") next.delete("page");
     setSearchParams(next);
   }
   function submitSearch(event: FormEvent<HTMLFormElement>) {
@@ -41,7 +57,17 @@ export function ProductsPage() {
       <div className="catalog-toolbar"><form className="catalog-search" onSubmit={submitSearch}><Search size={17} /><input value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder="Tìm sản phẩm..." aria-label="Tìm sản phẩm"/>{searchText && <button type="button" className="bare-button" onClick={() => { setSearchText(""); update("q", ""); }} aria-label="Xóa từ khóa"><X size={16}/></button>}<button type="submit" className="button button-dark">Tìm</button></form><label className="sort-select">Sắp xếp<select value={searchParams.get("sort") ?? "newest"} onChange={(event) => update("sort", event.target.value)}><option value="newest">Mới nhất</option><option value="price_asc">Giá thấp đến cao</option><option value="price_desc">Giá cao đến thấp</option></select></label></div>
       <div className="catalog-layout">
         <aside className="filter-panel"><div className="filter-title"><strong><SlidersHorizontal size={16}/> Lọc sản phẩm</strong>{activeCount > 0 && <button className="bare-button" onClick={clearFilters}>Xóa lọc</button>}</div>
-          <FilterGroup title="Danh mục">{categories.data?.map((item) => <FilterOption key={item.id} label={item.name} value={item.slug} current={searchParams.get("category")} onSelect={(value) => update("category", value)}/>)}</FilterGroup>
+          <FilterGroup title="Danh mục / Category">
+            {categories.data?.map((item) => (
+              <FilterOption
+                key={item.id}
+                label={categoryLabels.get(item.slug) ?? item.name}
+                value={item.slug}
+                current={searchParams.get("category")}
+                onSelect={(value) => update("category", value)}
+              />
+            ))}
+          </FilterGroup>
           <FilterGroup title="Không gian">{spaces.data?.map((item) => <FilterOption key={item.id} label={item.name} value={item.slug} current={searchParams.get("space")} onSelect={(value) => update("space", value)}/>)}</FilterGroup>
           <FilterGroup title="Phong cách">{styles.data?.map((item) => <FilterOption key={item.id} label={item.name} value={item.slug} current={searchParams.get("style")} onSelect={(value) => update("style", value)}/>)}</FilterGroup>
           <FilterGroup title="Khoảng giá"><div className="price-range"><label>Từ<input type="number" min="0" step="100000" placeholder="0 đ" value={searchParams.get("minPrice") ?? ""} onChange={(event) => update("minPrice", event.target.value)}/></label><label>Đến<input type="number" min="0" step="100000" placeholder="Không giới hạn" value={searchParams.get("maxPrice") ?? ""} onChange={(event) => update("maxPrice", event.target.value)}/></label></div></FilterGroup>

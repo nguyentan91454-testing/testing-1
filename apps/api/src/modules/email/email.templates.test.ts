@@ -5,10 +5,15 @@ const sampleOrder = {
   code: "DEMO-123",
   customerName: "<script>alert(1)</script>",
   email: "customer@example.com",
+  subtotalVnd: 1_020_000,
+  discountVnd: 25_000,
+  shippingFeeCustomerVnd: 5_000,
   totalVnd: 1_000_000,
+  depositRequiredVnd: 300_000,
   paidVnd: 300_000,
   codAmountVnd: 700_000,
   orderStatus: "PENDING",
+  paymentStatus: "DEPOSIT_PAID",
   items: [{ productName: "Đèn <b>mây</b>", variantName: "Trắng & vàng", unitPriceVnd: 1_000_000, quantity: 1 }],
   shipment: { trackingCode: "TRACK-1" },
 };
@@ -40,5 +45,28 @@ describe("order email templates", () => {
     const rendered = renderOrderEmail("ORDER_CONFIRMATION", { ...sampleOrder, trackingUrl: "https://shop.example/orders/track?code=DEMO-123#token=signed-token" });
     expect(rendered.text).toContain("Theo dõi đơn: https://shop.example/orders/track?code=DEMO-123#token=signed-token");
     expect(rendered.html).toContain("https://shop.example/orders/track?code=DEMO-123#token=signed-token");
+  });
+
+  it("renders the product thumbnail and payment breakdown with a corresponding plain-text summary", () => {
+    const rendered = renderOrderEmail("ORDER_CONFIRMATION", {
+      ...sampleOrder,
+      paidVnd: 0,
+      paymentStatus: "DEPOSIT_PENDING",
+      items: [{ ...sampleOrder.items[0]!, imageSrc: "cid:order-image-1@konyappi.shop" }],
+    });
+    expect(rendered.html).toContain('src="cid:order-image-1@konyappi.shop"');
+    expect(rendered.html).toContain("Đèn &lt;b&gt;mây&lt;/b&gt;");
+    expect(rendered.html).toContain("Trắng &amp; vàng");
+    expect(rendered.text).toContain("Phí giao hàng: 5.000 đ");
+    expect(rendered.text).toContain("Giảm giá: −25.000 đ");
+    expect(rendered.text).toContain("Cần thanh toán trước: 300.000 đ");
+    expect(rendered.text).toContain("Thu khi giao hàng: 700.000 đ");
+  });
+
+  it("keeps the product details readable without an image and omits already-settled advance payments", () => {
+    const rendered = renderOrderEmail("ORDER_CONFIRMATION", sampleOrder);
+    expect(rendered.html).not.toContain("<img");
+    expect(rendered.html).toContain("Đèn &lt;b&gt;mây&lt;/b&gt;");
+    expect(rendered.text).not.toContain("Cần thanh toán trước");
   });
 });

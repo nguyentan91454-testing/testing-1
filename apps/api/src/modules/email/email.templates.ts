@@ -4,12 +4,23 @@ export interface EmailOrder {
   code: string;
   customerName: string;
   email: string;
+  subtotalVnd: number;
+  discountVnd: number;
+  shippingFeeCustomerVnd: number;
   totalVnd: number;
+  depositRequiredVnd: number;
   paidVnd: number;
   codAmountVnd: number;
   orderStatus: string;
+  paymentStatus: string;
   trackingUrl?: string | null;
-  items: Array<{ productName: string; variantName: string | null; unitPriceVnd: number; quantity: number }>;
+  items: Array<{
+    productName: string;
+    variantName: string | null;
+    unitPriceVnd: number;
+    quantity: number;
+    imageSrc?: string;
+  }>;
   shipment?: { trackingCode: string | null } | null;
 }
 
@@ -36,20 +47,131 @@ function layout(title: string, bodyText: string, bodyHtml: string): RenderedEmai
   };
 }
 
-function itemRows(order: EmailOrder): { text: string; html: string } {
+function renderOrderConfirmation(order: EmailOrder): RenderedEmail {
+  const subject = `Konyappi Shop đã nhận đơn ${order.code}`;
+  const pendingAdvanceVnd = order.paymentStatus === "DEPOSIT_PENDING"
+    ? Math.max(0, order.depositRequiredVnd - order.paidVnd)
+    : 0;
+  const totals: Array<[string, string]> = [
+    ["Tạm tính", money(order.subtotalVnd)],
+    ["Phí giao hàng", order.shippingFeeCustomerVnd === 0 ? "Miễn phí" : money(order.shippingFeeCustomerVnd)],
+  ];
+  if (order.discountVnd > 0) totals.push(["Giảm giá", `−${money(order.discountVnd)}`]);
+  totals.push(["Tổng đơn hàng", money(order.totalVnd)], ["Đã thanh toán", money(order.paidVnd)]);
+  if (pendingAdvanceVnd > 0) totals.push(["Cần thanh toán trước", money(pendingAdvanceVnd)]);
+  totals.push(["Thu khi giao hàng", money(order.codAmountVnd)]);
+
+  const items = order.items.map((item) => {
+    const productName = escapeHtml(item.productName);
+    const variant = item.variantName
+      ? `<div style="margin-top:2px;color:#59645d;font-size:13px">${escapeHtml(item.variantName)}</div>`
+      : "";
+    const thumbnail = item.imageSrc
+      ? `<img src="${escapeHtml(item.imageSrc)}" alt="" width="56" height="56" style="display:block;width:56px;height:56px;object-fit:cover;border:0;border-radius:6px;background:#eaf0e8">`
+      : `<div style="width:56px;height:56px;line-height:56px;text-align:center;border-radius:6px;background:#eaf0e8;color:#2f6549;font-family:Georgia,serif;font-size:22px" aria-hidden="true">K</div>`;
+    return `<tr>
+      <td width="56" rowspan="2" valign="middle" style="padding:12px 0;border-bottom:1px solid #dce2dc">${thumbnail}</td>
+      <td colspan="2" style="padding:12px 0 0 12px;overflow-wrap:anywhere;word-wrap:break-word">
+        <strong>${productName}</strong>${variant}
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:4px 0 12px 12px;border-bottom:1px solid #dce2dc;color:#59645d;font-size:13px">Số lượng ${item.quantity}</td>
+      <td align="right" style="padding:4px 0 12px 8px;border-bottom:1px solid #dce2dc;white-space:nowrap"><strong>${money(item.unitPriceVnd * item.quantity)}</strong></td>
+    </tr>`;
+  }).join("");
+
+  const summary = totals.map(([label, amount]) => {
+    const total = label === "Tổng đơn hàng";
+    const style = total ? "padding:10px 0;border-top:1px solid #dce2dc;font-size:16px;font-weight:bold" : "padding:4px 0";
+    return `<tr>
+      <td style="${style}">${label}</td>
+      <td align="right" style="${style};white-space:nowrap">${amount}</td>
+    </tr>`;
+  }).join("");
+
+  const trackingLink = order.trackingUrl
+    ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:16px">
+        <tr><td bgcolor="#214431" style="border-radius:6px">
+          <a href="${escapeHtml(order.trackingUrl)}" style="display:inline-block;padding:12px 18px;color:#ffffff;text-decoration:none;font-size:14px;font-weight:bold;line-height:20px;mso-padding-alt:0"><!--[if mso]>&emsp;<![endif]-->Theo dõi đơn hàng<!--[if mso]>&emsp;<![endif]--></a>
+        </td></tr>
+      </table>`
+    : "";
+
   return {
-    text: order.items.map((item) => `- ${item.productName}${item.variantName ? ` (${item.variantName})` : ""} x ${item.quantity}: ${money(item.unitPriceVnd * item.quantity)}`).join("\n"),
-    html: `<ul>${order.items.map((item) => `<li>${escapeHtml(item.productName)}${item.variantName ? ` (${escapeHtml(item.variantName)})` : ""} × ${item.quantity}: ${money(item.unitPriceVnd * item.quantity)}</li>`).join("")}</ul>`,
+    subject,
+    text: [
+      subject,
+      "",
+      `Chào ${order.customerName}, Konyappi Shop đã nhận đơn hàng của bạn.`,
+      `Mã đơn hàng: ${order.code}`,
+      ...(order.trackingUrl ? [`Theo dõi đơn: ${order.trackingUrl}`] : []),
+      "",
+      "Sản phẩm đã đặt",
+      ...order.items.map((item) => {
+        const variant = item.variantName ? ` (${item.variantName})` : "";
+        return `- ${item.productName}${variant} × ${item.quantity}: ${money(item.unitPriceVnd * item.quantity)}`;
+      }),
+      "",
+      ...totals.map(([label, amount]) => `${label}: ${amount}`),
+      "",
+      "Cảm ơn bạn đã đặt hàng tại Konyappi Shop.",
+    ].join("\n"),
+    html: `<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${escapeHtml(subject)}</title>
+</head>
+<body style="margin:0;padding:0;background:#eaf0e8;color:#202923;font-family:Arial,sans-serif">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#eaf0e8">
+    <tr><td align="center" style="padding:16px 8px">
+      <!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0"><tr><td><![endif]-->
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="max-width:600px;background:#ffffff;text-align:left">
+        <tr><td bgcolor="#214431" style="padding:20px 20px 24px;color:#ffffff">
+          <table role="presentation" cellpadding="0" cellspacing="0">
+            <tr>
+              <td width="30" height="30" align="center" bgcolor="#d8e88b" style="color:#214431;font:bold 19px/30px Georgia,serif">K</td>
+              <td style="padding-left:8px;color:#ffffff;font:bold 17px Georgia,serif">Konyappi Shop</td>
+            </tr>
+          </table>
+          <h1 style="margin:20px 0 8px;color:#ffffff;font:normal 32px/1.15 Georgia,serif">Đã nhận đơn hàng</h1>
+          <p style="margin:0;color:#edf3ed;font-size:14px;line-height:1.6;overflow-wrap:anywhere">Chào ${escapeHtml(order.customerName)}, cảm ơn bạn đã đặt hàng tại Konyappi Shop.</p>
+        </td></tr>
+        <tr><td bgcolor="#fafbf9" style="padding:16px 20px;border-bottom:1px solid #dce2dc">
+          <p style="margin:0 0 4px;color:#59645d;font-size:13px">Mã đơn hàng</p>
+          <strong style="color:#214431;font-size:17px;overflow-wrap:anywhere">${escapeHtml(order.code)}</strong>
+          ${trackingLink}
+        </td></tr>
+        <tr><td style="padding:20px">
+          <h2 style="margin:0 0 4px;font-size:17px;color:#214431">Sản phẩm đã đặt</h2>
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:14px;line-height:1.4;color:#202923">
+            ${items}
+          </table>
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#eaf0e8" style="margin-top:16px;border-radius:6px">
+            <tr><td style="padding:12px">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:14px;line-height:1.4;color:#214431">
+                ${summary}
+              </table>
+            </td></tr>
+          </table>
+        </td></tr>
+      </table>
+      <!--[if mso]></td></tr></table><![endif]-->
+    </td></tr>
+  </table>
+</body>
+</html>`,
   };
 }
 
 export function renderOrderEmail(type: OrderEmailType, order: EmailOrder): RenderedEmail {
   const name = escapeHtml(order.customerName);
   const code = escapeHtml(order.code);
-  const items = itemRows(order);
   switch (type) {
     case "ORDER_CONFIRMATION":
-      return layout(`Konyappi Shop đã nhận đơn ${order.code}`, `Chào ${order.customerName},\nĐơn ${order.code} đã được ghi nhận.\n${items.text}\nTổng đơn: ${money(order.totalVnd)}\nĐã thanh toán: ${money(order.paidVnd)}\nCòn thu: ${money(order.codAmountVnd)}${order.trackingUrl ? `\nTheo dõi đơn: ${order.trackingUrl}` : ""}`, `<p>Chào ${name}, đơn <strong>${code}</strong> đã được ghi nhận.</p>${items.html}<p>Tổng đơn: <strong>${money(order.totalVnd)}</strong><br>Đã thanh toán: ${money(order.paidVnd)}<br>Còn thu: ${money(order.codAmountVnd)}</p>${order.trackingUrl ? `<p><a href="${escapeHtml(order.trackingUrl)}">Theo dõi đơn hàng</a></p>` : ""}`);
+      return renderOrderConfirmation(order);
     case "PAYMENT_RECEIVED":
       return layout(`Đã nhận thanh toán đơn ${order.code}`, `Chào ${order.customerName},\nKonyappi Shop đã nhận thanh toán cho đơn ${order.code}.\nĐã thanh toán: ${money(order.paidVnd)}\nCòn thu khi giao: ${money(order.codAmountVnd)}`, `<p>Chào ${name}, Konyappi Shop đã nhận thanh toán cho đơn <strong>${code}</strong>.</p><p>Đã thanh toán: <strong>${money(order.paidVnd)}</strong><br>Còn thu khi giao: ${money(order.codAmountVnd)}</p>`);
     case "ORDER_SHIPPED": {
