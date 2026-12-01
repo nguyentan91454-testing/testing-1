@@ -177,7 +177,7 @@ const normalizePhone = (value: string) => {
   if (!/^0\d{9,10}$/.test(normalized)) throw new HttpError(400, "Số điện thoại Việt Nam không hợp lệ", "INVALID_PHONE");
   return normalized;
 };
-const orderCode = () => `${env.NODE_ENV === "production" ? "ORDER" : "DEMO"}-${Date.now().toString(36).toUpperCase()}-${randomBytes(3).toString("hex").toUpperCase()}`;
+const orderCode = () => `ORDER-${Date.now().toString(36).toUpperCase()}-${randomBytes(3).toString("hex").toUpperCase()}`;
 
 checkoutRouter.post("/", optionalCustomer, async (request, response, next) => {
   try {

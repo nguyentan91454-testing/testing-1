@@ -41,7 +41,6 @@ export function HomePage() {
         <div className="hero-shade" />
         <div className="wrap hero-content"><span className="hero-kicker"><i /> Konyappi Shop</span><h1>Ánh sáng dịu<br />cho từng không gian.</h1><p>Những thiết kế đèn được chọn theo không gian, chiều cao trần và nhịp sống của bạn.</p><div className="hero-actions"><Link to="/products" className="button button-lime">Khám phá bộ sưu tập <ArrowRight size={17} /></Link><a href="#spaces" className="hero-secondary">Tìm theo không gian <ArrowDown size={15} /></a></div></div>
         <div className="hero-caption"><span>01 / 03</span><span>Ánh sáng trong không gian sống</span><span className="caption-line" /></div>
-        <span className="demo-stamp">ẢNH MINH HỌA · ĐỒ ÁN DEMO</span>
       </section>
 
       <section className="benefit-row wrap" aria-label="Cam kết trải nghiệm"><div><span className="benefit-number">01</span><p><strong>Chọn đúng công năng</strong><small>Ánh sáng hợp với từng căn phòng</small></p></div><div><span className="benefit-number">02</span><p><strong>Thông số rõ ràng</strong><small>Lumen, kích thước và chất liệu</small></p></div><div><span className="benefit-number">03</span><p><strong>Tư vấn có căn cứ</strong><small>Dữ liệu sản phẩm từ hệ thống</small></p></div></section>
@@ -50,7 +49,7 @@ export function HomePage() {
 
       <section className="section wrap" id="spaces">
         <div className="section-heading"><div><span className="eyebrow">BẮT ĐẦU TỪ CĂN PHÒNG</span><h2>Mỗi nơi, một sắc sáng.</h2></div><Link to="/products" className="text-link">Xem tất cả sản phẩm <ArrowRight size={16} /></Link></div>
-        <div className="room-grid">{roomScenes.map((room, index) => <Link key={room.slug} className={`room-tile ${room.className}`} to={`/products?space=${room.slug}`}><img src={room.image} alt={`Không gian ${room.name} với ánh sáng trang trí`} loading="lazy"/><span className="room-index">0{index + 1}</span><div className="room-overlay"><div><strong>{room.name}</strong><small>{room.note}</small></div><MoveUpRight size={19} /></div><span className="demo-image-label">ẢNH MINH HỌA</span></Link>)}</div>
+        <div className="room-grid">{roomScenes.map((room, index) => <Link key={room.slug} className={`room-tile ${room.className}`} to={`/products?space=${room.slug}`}><img src={room.image} alt={`Không gian ${room.name} với ánh sáng trang trí`} loading="lazy"/><span className="room-index">0{index + 1}</span><div className="room-overlay"><div><strong>{room.name}</strong><small>{room.note}</small></div><MoveUpRight size={19} /></div></Link>)}</div>
         {(spaces.data?.length ?? 0) > 3 && <div className="more-taxonomy">{spaces.data?.filter((space) => !roomScenes.some((room) => room.slug === space.slug)).map((space) => <Link key={space.id} to={`/products?space=${space.slug}`}>{space.name}<ArrowRight size={14} /></Link>)}</div>}
       </section>
 
