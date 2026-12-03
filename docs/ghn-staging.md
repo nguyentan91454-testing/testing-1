@@ -1,16 +1,12 @@
 # GHN staging
 
-Project này hỗ trợ hai chế độ tạo vận đơn trong trang quản trị.
-
-- GHN_MODE=mock tạo mã giả lập và không gọi hãng vận chuyển.
-- GHN_MODE=staging gọi GHN staging, nhận mã vận đơn thử nghiệm và không gửi đơn giao thật.
+Project dùng GHN staging để tạo vận đơn thử nghiệm. Không còn nhánh tạo mã giả lập.
 
 ## Cấu hình
 
 Trong file .env ở thư mục gốc project, đặt:
 
 ~~~env
-GHN_MODE=staging
 GHN_TOKEN=<token staging của GHN>
 GHN_SHOP_ID=<shop id staging của GHN>
 GHN_REQUIRED_NOTE=KHONGCHOXEMHANG
@@ -35,5 +31,6 @@ Sản phẩm phải có weightG, packLengthMm, packWidthMm và packHeightMm. N�
 
 - GET /api/v1/admin/shipping/config xem app đang ở mock hay staging.
 - POST /api/v1/admin/orders/:orderId/shipment tạo vận đơn.
+- POST /api/v1/admin/orders/:orderId/shipment/print cấp URL in A5 từ GHN.
 
 Endpoint GHN dùng trong staging là https://dev-online-gateway.ghn.vn/shiip/public-api.

@@ -17,7 +17,7 @@ Khách có thể xem catalog, thêm sản phẩm vào giỏ khách, đăng nhậ
 
 Khi `NODE_ENV=production`, mã VietQR giả lập và nút xác nhận thanh toán giả lập bị vô hiệu hóa. COD vẫn hoạt động. Đơn có chính sách bắt buộc trả trước sẽ bị từ chối cho tới khi tích hợp cổng thanh toán thật.
 
-Quản trị viên cần nhập tên hãng vận chuyển và mã vận đơn thật khi chuyển đơn từ `PACKING` sang `SHIPPED`. Môi trường development vẫn có thể tạo vận đơn mock để kiểm thử.
+GHN staging hiện chỉ được bật ngoài production. Production sẽ báo chưa cấu hình cho tới khi có endpoint GHN production và quy trình triển khai riêng.
 
 ## Biến môi trường production tối thiểu
 

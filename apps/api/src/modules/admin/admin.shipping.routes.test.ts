@@ -18,6 +18,17 @@ const { prismaMock, emailMock } = vi.hoisted(() => {
 });
 vi.mock("../../lib/prisma.js", () => ({ prisma: prismaMock }));
 vi.mock("../email/email.service.js", () => emailMock);
+vi.mock("../shipping/ghn.js", () => ({
+  createGhnStagingShipment: vi.fn().mockResolvedValue({
+    provider: "GHN",
+    trackingCode: "LADTEST",
+    status: "CREATED",
+    feeGrossVnd: 28_000,
+    codAmountVnd: 420_000,
+    rawPayload: { environment: "staging" },
+  }),
+  getGhnStagingPrintUrl: vi.fn().mockResolvedValue("https://dev-online-gateway.ghn.vn/a5/public-api/printA5?token=test"),
+}));
 
 const { adminShippingRouter } = await import("./admin.shipping.routes.js");
 const app = express();
@@ -39,8 +50,17 @@ const packingOrder = {
   orderStatus: "PACKING",
   paymentStatus: "COD_PENDING",
   depositRequiredVnd: 0,
+  isDemo: true,
+  customerName: "Test Customer",
+  phone: "0987654321",
+  province: "Hồ Chí Minh",
+  district: "Quận 1",
+  ward: "Phường Bến Nghé",
+  addressDetail: "1 Đường Test",
+  shippingFeeCustomerVnd: 0,
   shippingFeeGrossVnd: 35_000,
   codAmountVnd: 420_000,
+  items: [{ productName: "Test item", sku: "TEST-1", quantity: 1, unitPriceVnd: 420_000, variant: { weightG: 1000, packLengthMm: 300, packWidthMm: 300, packHeightMm: 300 } }],
   shipment: null,
 };
 
@@ -72,12 +92,12 @@ beforeEach(() => {
 });
 
 describe("admin shipping endpoints", () => {
-  it("creates a mock label, ships the order, and queues a notification atomically", async () => {
+  it("creates a GHN label, ships the order, and queues a notification atomically", async () => {
     const response = await fetch(`${baseUrl}/admin/orders/${orderId}/shipment`, { method: "POST" });
     const body = await response.json() as { data: { provider: string; trackingCode: string; codAmountVnd: number } };
 
     expect(response.status).toBe(201);
-    expect(body.data).toMatchObject({ provider: "MOCK", trackingCode: expect.stringMatching(/^MOCK-/), codAmountVnd: 420_000 });
+    expect(body.data).toMatchObject({ provider: "GHN", trackingCode: "LADTEST", codAmountVnd: 420_000 });
     expect(prismaMock.order.updateMany).toHaveBeenCalledWith({
       where: { id: orderId, orderStatus: "PACKING", paymentStatus: "COD_PENDING" },
       data: { orderStatus: "SHIPPED" },
@@ -108,10 +128,17 @@ describe("admin shipping endpoints", () => {
 
   it("returns an existing shipment for admin order detail views", async () => {
     prismaMock.order.findUnique.mockResolvedValue({ id: orderId });
-    prismaMock.shipment.findUnique.mockResolvedValue({ id: "shipment-id", orderId, provider: "MOCK", trackingCode: "MOCK-1001", status: "CREATED" });
+    prismaMock.shipment.findUnique.mockResolvedValue({ id: "shipment-id", orderId, provider: "GHN", trackingCode: "LADTEST", status: "CREATED" });
     const response = await fetch(`${baseUrl}/admin/orders/${orderId}/shipment`);
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ data: { id: "shipment-id", trackingCode: "MOCK-1001" } });
+    expect(await response.json()).toMatchObject({ data: { id: "shipment-id", trackingCode: "LADTEST" } });
+  });
+
+  it("returns the GHN print URL for a staging shipment", async () => {
+    prismaMock.shipment.findUnique.mockResolvedValue({ provider: "GHN", trackingCode: "LADTEST", rawPayload: { environment: "staging" } });
+    const response = await fetch(`${baseUrl}/admin/orders/${orderId}/shipment/print`, { method: "POST" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ data: { url: expect.stringContaining("printA5") } });
   });
 });

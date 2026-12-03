@@ -2,7 +2,8 @@ import { z } from "zod";
 import { env } from "../../config/env.js";
 import { HttpError } from "../../http/errors.js";
 
-const stagingApi = "https://dev-online-gateway.ghn.vn/shiip/public-api";
+const stagingOrigin = "https://dev-online-gateway.ghn.vn";
+const stagingApi = stagingOrigin + "/shiip/public-api";
 
 type GhnAddressEntry = {
   _id: number;
@@ -63,6 +64,8 @@ function messageFromPayload(payload: unknown) {
 }
 
 async function requestGhn<T>(path: string, config: GhnConfig, body?: unknown): Promise<T> {
+  if (config.nodeEnv === "production") throw new HttpError(503, "GHN staging chỉ dùng trong môi trường thử nghiệm.", "GHN_STAGING_DISABLED");
+  if (!config.token || !config.shopId) throw new HttpError(503, "Thêm GHN_TOKEN và GHN_SHOP_ID vào file .env rồi khởi động lại API.", "GHN_NOT_CONFIGURED");
   const fetchImpl = config.fetchImpl ?? fetch;
   let response: Response;
   try {
@@ -74,6 +77,7 @@ async function requestGhn<T>(path: string, config: GhnConfig, body?: unknown): P
         "Content-Type": "application/json",
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      redirect: "error",
       signal: AbortSignal.timeout(15_000),
     });
   } catch {
@@ -131,10 +135,17 @@ function packageMeasurements(input: GhnShipmentInput) {
   return { weight, length: dimensionInCm("packLengthMm", "chiều dài"), width: dimensionInCm("packWidthMm", "chiều rộng"), height: dimensionInCm("packHeightMm", "chiều cao") };
 }
 
-export async function createGhnStagingShipment(input: GhnShipmentInput, config: GhnConfig = defaultConfig) {
-  if (config.nodeEnv === "production") throw new HttpError(503, "Tạo vận đơn GHN staging bị khóa trong production.", "GHN_STAGING_DISABLED");
-  if (!config.token || !config.shopId) throw new HttpError(503, "Thêm GHN_TOKEN và GHN_SHOP_ID vào file .env rồi khởi động lại API.", "GHN_NOT_CONFIGURED");
+export async function getGhnStagingPrintUrl(trackingCode: string, config: GhnConfig = defaultConfig) {
+  const data = await requestGhn<unknown>("/v2/a5/gen-token", config, { order_codes: [trackingCode] });
+  const result = z.object({ token: z.string().trim().min(1) }).safeParse(data);
+  if (!result.success) throw new HttpError(502, "GHN staging không trả về token in hợp lệ.", "GHN_PRINT_TOKEN_MISSING");
 
+  const printUrl = new URL("/a5/public-api/printA5", stagingOrigin);
+  printUrl.searchParams.set("token", result.data.token);
+  return printUrl.toString();
+}
+
+export async function createGhnStagingShipment(input: GhnShipmentInput, config: GhnConfig = defaultConfig) {
   const measurements = packageMeasurements(input);
   const newAddressNames = await getNewAddressNames(input, config);
   const province = newAddressNames.province;

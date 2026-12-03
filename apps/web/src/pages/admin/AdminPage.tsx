@@ -227,27 +227,22 @@ function Orders({ toast }: { toast:(message:string)=>void }) {
     {detail && <OrderDetail order={detail} onClose={() => setDetail(undefined)} onChanged={async (message) => { toast(message); setDetail(undefined); await load(); }}/ >}
   </>;
 }
-function ShipmentForm({ busy, error, onSubmit }: { busy:boolean; error:unknown; onSubmit:(details:{provider?:string; trackingCode?:string})=>void }) {
-  const [provider, setProvider] = useState("");
-  const [trackingCode, setTrackingCode] = useState("");
-  const [config, setConfig] = useState<{ mode: "mock" | "staging"; provider: string; ready: boolean }>();
+function ShipmentForm({ busy, error, onSubmit }: { busy:boolean; error:unknown; onSubmit:()=>void }) {
+  const [config, setConfig] = useState<{ mode: "staging" | "unavailable"; ready: boolean }>();
   const [configError, setConfigError] = useState("");
-  const required = import.meta.env.PROD;
   useEffect(() => {
     let active = true;
-    adminRequest<{ mode: "mock" | "staging"; provider: string; ready: boolean }>("/admin/shipping/config")
+    adminRequest<{ mode: "staging" | "unavailable"; ready: boolean }>("/admin/shipping/config")
       .then((value) => { if (active) setConfig(value); })
       .catch((caught: unknown) => { if (active) setConfigError(caught instanceof Error ? caught.message : "Không tải được cấu hình vận chuyển."); });
     return () => { active = false; };
   }, []);
   if (!config) return <div className="admin-shipment-form"><small>{configError || "Đang tải cấu hình vận chuyển..."}</small></div>;
-  const staging = config.mode === "staging";
   return <div className="admin-shipment-form">
-    <p>{staging ? "GHN staging · vận đơn thử nghiệm, không phải đơn giao thật." : "Chế độ mô phỏng · chưa gọi hãng vận chuyển."}</p>
+    <p>{config.mode === "staging" ? "GHN staging · vận đơn thử nghiệm, không phải đơn giao thật." : "GHN production chưa được cấu hình."}</p>
     {!config.ready && <p>Thêm GHN_TOKEN và GHN_SHOP_ID vào .env rồi khởi động lại API.</p>}
-    {!staging && <><label className="admin-field">Đơn vị vận chuyển<input required={required} value={provider} onChange={(event) => setProvider(event.target.value)} placeholder="GHTK, GHN..."/></label><label className="admin-field">Mã vận đơn<input required={required} value={trackingCode} onChange={(event) => setTrackingCode(event.target.value)} placeholder="Nhập mã vận đơn"/></label></>}
-    <button type="button" className="admin-button admin-button-secondary" disabled={busy || !config.ready || (!staging && required && (!provider.trim() || !trackingCode.trim()))} onClick={() => onSubmit(staging ? { provider: "GHN" } : { provider: provider.trim() || undefined, trackingCode: trackingCode.trim() || undefined })}><Truck size={15}/>{busy ? "Đang tạo..." : staging ? "Tạo mã thử GHN" : "Tạo vận đơn"}</button>
-    {staging && <Notice error={error}/>}
+    <button type="button" className="admin-button admin-button-secondary" disabled={busy || !config.ready} onClick={onSubmit}><Truck size={15}/>{busy ? "Đang tạo..." : "Tạo mã thử GHN"}</button>
+    <Notice error={error}/>
   </div>;
 }
 
@@ -276,10 +271,23 @@ function OrderDetail({ order, onClose, onChanged }: { order:any; onClose:()=>voi
     if (nextStatus === "CANCELLED" || nextStatus === "RETURNED") setConfirmStatus({ status: nextStatus, ...(reasonCode ? { reasonCode } : {}) });
     else void status(nextStatus, reasonCode);
   }
-  async function shipment(details:{provider?:string;trackingCode?:string}) {
+  async function shipment() {
     setBusy(true);
-    try { await adminRequest(`/admin/orders/${order.id}/shipment`, "POST", details); await onChanged("Đã tạo vận đơn"); }
+    try { await adminRequest(`/admin/orders/${order.id}/shipment`, "POST", {}); await onChanged("Đã tạo vận đơn GHN"); }
     catch (caught) { setError(caught); setBusy(false); }
+  }
+  async function printShipment() {
+    const printWindow = window.open("", "_blank");
+    if (!printWindow) { setError(new Error("Trình duyệt đã chặn cửa sổ in. Cho phép popup rồi thử lại.")); return; }
+    printWindow.opener = null;
+    printWindow.document.title = "Đang chuẩn bị vận đơn GHN";
+    printWindow.document.body.textContent = "Đang chuẩn bị vận đơn...";
+    setBusy(true);
+    try {
+      const result = await adminRequest<{ url:string }>(`/admin/orders/${order.id}/shipment/print`, "POST", {});
+      printWindow.location.replace(result.url);
+    } catch (caught) { printWindow.close(); setError(caught); }
+    finally { setBusy(false); }
   }
   async function addNote() {
     if (!note.trim()) return;
@@ -287,7 +295,7 @@ function OrderDetail({ order, onClose, onChanged }: { order:any; onClose:()=>voi
     try { await adminRequest(`/admin/orders/${order.id}/notes`, "POST", { content: note }); await onChanged("Đã thêm ghi chú nội bộ"); }
     catch (caught) { setError(caught); setBusy(false); }
   }
-  return <><div className="admin-modal-backdrop"><section ref={dialogRef} tabIndex={-1} className="admin-order-modal" role="dialog" aria-modal="true" aria-labelledby="order-detail-title"><header className="admin-editor-head"><div><span className="admin-kicker">ORDER / {order.code}</span><h2 id="order-detail-title">Chi tiết đơn hàng</h2></div><button type="button" className="admin-icon-button" onClick={onClose} aria-label="Đóng"><X size={20}/></button></header><div className="admin-order-content"><Notice error={error}/><div className="admin-order-summary"><div><small>TỔNG ĐƠN HÀNG</small><strong>{formatVnd(order.totalVnd)}</strong></div><span className={`admin-status-pill status-pill-${String(order.orderStatus).toLowerCase()}`}><i/>{statusLabels[order.orderStatus] ?? order.orderStatus}</span></div><div className="admin-order-timeline"><h3>Lịch sử trạng thái</h3>{order.events?.length ? order.events.map((event:any) => <div key={event.id}><i/><span><strong>{event.toStatus ? statusLabels[event.toStatus] ?? event.toStatus : event.type}</strong><small>{event.fromStatus ? `${statusLabels[event.fromStatus] ?? event.fromStatus} → ` : ""}{event.actor} · {new Date(event.createdAt).toLocaleString("vi-VN")}</small></span></div>) : <small>Chưa có sự kiện trạng thái</small>}</div><div className="admin-order-customer"><h3>Khách hàng & giao nhận</h3><p><strong>{order.customerName}</strong><br/>{order.phone} · {order.email}<br/>{order.addressDetail}, {order.ward}, {order.district}, {order.province}</p><small>Thanh toán: {order.paymentMethod} · {statusLabels[order.paymentStatus] ?? order.paymentStatus}</small></div><div className="admin-order-items"><h3>Sản phẩm ({order.items?.length ?? 0})</h3>{order.items?.map((item:any)=><div key={item.id}><span>{item.productName}<small>{item.variantSku} · SL {item.quantity}</small></span><strong>{formatVnd(item.unitPriceVnd * item.quantity)}</strong></div>)}</div>{order.shipment&&<div className="admin-shipment-info"><Truck size={17}/><span>Vận đơn {order.shipment.trackingCode}<small>{order.shipment.provider} · {order.shipment.status}</small></span></div>}{order.orderStatus === "PACKING" && !order.shipment && <ShipmentForm busy={busy} error={error} onSubmit={shipment}/>}<label className="admin-field">Ghi chú nội bộ<textarea rows={3} value={note} onChange={(event) => setNote(event.target.value)} placeholder="Ghi chú chỉ hiển thị trong quản trị"/></label>{order.notes?.map((item:any)=><div key={item.id} className="admin-note-item">{item.content}<small>{item.actor} · {new Date(item.createdAt).toLocaleString("vi-VN")}</small></div>)}</div><footer className="admin-editor-footer admin-order-actions"><OrderStatusControl current={order.orderStatus} busy={busy} onSubmit={requestStatus}/><button type="button" className="admin-button admin-button-secondary" disabled={busy || !note.trim()} onClick={() => void addNote()}><Plus size={15}/>Thêm ghi chú</button></footer></section></div>{confirmStatus&&<ConfirmDialog title={confirmStatus.status==="CANCELLED"?"Hủy đơn hàng?":"Xác nhận hoàn hàng?"} description={confirmStatus.status==="CANCELLED"?`Đơn ${order.code} sẽ chuyển sang trạng thái đã hủy.`:`Đơn ${order.code} sẽ chuyển sang trạng thái hoàn hàng. Lý do: ${confirmStatus.reasonCode ?? "chưa nhập"}.`} confirmLabel={confirmStatus.status==="CANCELLED"?"Hủy đơn":"Xác nhận hoàn hàng"} onCancel={()=>setConfirmStatus(null)} onConfirm={()=>{const next=confirmStatus;setConfirmStatus(null);void status(next.status,next.reasonCode);}} busy={busy}/>}</>;
+  return <><div className="admin-modal-backdrop"><section ref={dialogRef} tabIndex={-1} className="admin-order-modal" role="dialog" aria-modal="true" aria-labelledby="order-detail-title"><header className="admin-editor-head"><div><span className="admin-kicker">ORDER / {order.code}</span><h2 id="order-detail-title">Chi tiết đơn hàng</h2></div><button type="button" className="admin-icon-button" onClick={onClose} aria-label="Đóng"><X size={20}/></button></header><div className="admin-order-content"><Notice error={error}/><div className="admin-order-summary"><div><small>TỔNG ĐƠN HÀNG</small><strong>{formatVnd(order.totalVnd)}</strong></div><span className={`admin-status-pill status-pill-${String(order.orderStatus).toLowerCase()}`}><i/>{statusLabels[order.orderStatus] ?? order.orderStatus}</span></div><div className="admin-order-timeline"><h3>Lịch sử trạng thái</h3>{order.events?.length ? order.events.map((event:any) => <div key={event.id}><i/><span><strong>{event.toStatus ? statusLabels[event.toStatus] ?? event.toStatus : event.type}</strong><small>{event.fromStatus ? `${statusLabels[event.fromStatus] ?? event.fromStatus} → ` : ""}{event.actor} · {new Date(event.createdAt).toLocaleString("vi-VN")}</small></span></div>) : <small>Chưa có sự kiện trạng thái</small>}</div><div className="admin-order-customer"><h3>Khách hàng & giao nhận</h3><p><strong>{order.customerName}</strong><br/>{order.phone} · {order.email}<br/>{order.addressDetail}, {order.ward}, {order.district}, {order.province}</p><small>Thanh toán: {order.paymentMethod} · {statusLabels[order.paymentStatus] ?? order.paymentStatus}</small></div><div className="admin-order-items"><h3>Sản phẩm ({order.items?.length ?? 0})</h3>{order.items?.map((item:any)=><div key={item.id}><span>{item.productName}<small>{item.variantSku} · SL {item.quantity}</small></span><strong>{formatVnd(item.unitPriceVnd * item.quantity)}</strong></div>)}</div>{order.shipment&&<div className="admin-shipment-info"><Truck size={17}/><span>Vận đơn {order.shipment.trackingCode}<small>{order.shipment.provider} · {order.shipment.status}</small></span>{order.shipment.provider === "GHN" && <button type="button" className="admin-button admin-button-secondary" disabled={busy} onClick={() => void printShipment()}>In vận đơn</button>}</div>}{order.orderStatus === "PACKING" && !order.shipment && <ShipmentForm busy={busy} error={error} onSubmit={shipment}/>}<label className="admin-field">Ghi chú nội bộ<textarea rows={3} value={note} onChange={(event) => setNote(event.target.value)} placeholder="Ghi chú chỉ hiển thị trong quản trị"/></label>{order.notes?.map((item:any)=><div key={item.id} className="admin-note-item">{item.content}<small>{item.actor} · {new Date(item.createdAt).toLocaleString("vi-VN")}</small></div>)}</div><footer className="admin-editor-footer admin-order-actions"><OrderStatusControl current={order.orderStatus} busy={busy} onSubmit={requestStatus}/><button type="button" className="admin-button admin-button-secondary" disabled={busy || !note.trim()} onClick={() => void addNote()}><Plus size={15}/>Thêm ghi chú</button></footer></section></div>{confirmStatus&&<ConfirmDialog title={confirmStatus.status==="CANCELLED"?"Hủy đơn hàng?":"Xác nhận hoàn hàng?"} description={confirmStatus.status==="CANCELLED"?`Đơn ${order.code} sẽ chuyển sang trạng thái đã hủy.`:`Đơn ${order.code} sẽ chuyển sang trạng thái hoàn hàng. Lý do: ${confirmStatus.reasonCode ?? "chưa nhập"}.`} confirmLabel={confirmStatus.status==="CANCELLED"?"Hủy đơn":"Xác nhận hoàn hàng"} onCancel={()=>setConfirmStatus(null)} onConfirm={()=>{const next=confirmStatus;setConfirmStatus(null);void status(next.status,next.reasonCode);}} busy={busy}/>}</>;
 }
 function Commerce({ toast }: { toast:(message:string)=>void }) {
   const [tab, setTab] = useState("categories");

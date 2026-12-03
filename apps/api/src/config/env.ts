@@ -24,7 +24,6 @@ const envSchema = z.object({
   GROQ_MODEL: z.string().trim().min(1).default("openai/gpt-oss-120b"),
   GROQ_FALLBACK_MODELS: z.string().default("").transform((value) => value.split(",").map((model) => model.trim()).filter(Boolean)),
   ALLOW_MOCK_PAYMENTS: z.enum(["true", "false"]).default("false"),
-  GHN_MODE: z.enum(["mock", "staging"]).default("mock"),
   GHN_TOKEN: z.string().trim().default(""),
   GHN_SHOP_ID: z.string().trim().default("").refine((value) => !value || /^\d+$/.test(value), "GHN_SHOP_ID must be a positive integer"),
   GHN_REQUIRED_NOTE: z.enum(["KHONGCHOXEMHANG", "CHOXEMHANGKHONGTHU", "CHOTHUHANG"]).default("KHONGCHOXEMHANG"),
@@ -54,9 +53,6 @@ const envSchema = z.object({
 }).refine((value) => Boolean(value.GMAIL_USER) === Boolean(value.GMAIL_APP_PASSWORD), {
   message: "Cần cấu hình cả GMAIL_USER và GMAIL_APP_PASSWORD để gửi thư qua Gmail.",
   path: ["GMAIL_USER"],
-}).refine((value) => value.NODE_ENV !== "production" || value.GHN_MODE !== "staging", {
-  message: "GHN_MODE=staging chỉ được dùng ngoài production.",
-  path: ["GHN_MODE"],
 });
 
 export const env = envSchema.parse(process.env);

@@ -7,20 +7,14 @@ import { prisma } from "../../lib/prisma.js";
 import { recordAdminChange } from "./admin-audit.js";
 import { assertOrderTransition } from "../orders/order-state.js";
 import { notifyEmailWorker, recordOrderEmail } from "../email/email.service.js";
-import { createMockShipment } from "../shipping/mock-shipping.js";
-import { createGhnStagingShipment } from "../shipping/ghn.js";
+import { createGhnStagingShipment, getGhnStagingPrintUrl } from "../shipping/ghn.js";
 
 export const adminShippingRouter = Router();
-const shippingInputSchema = z.object({
-  provider: z.string().trim().min(2).max(40).optional(),
-  trackingCode: z.string().trim().min(2).max(120).optional(),
-}).strict();
-
 adminShippingRouter.get("/shipping/config", (_request, response) => {
-  const staging = env.GHN_MODE === "staging";
+  const staging = env.NODE_ENV !== "production";
   response.json({
     success: true,
-    data: { mode: staging ? "staging" : "mock", provider: staging ? "GHN" : "MOCK", ready: !staging || Boolean(env.GHN_TOKEN && env.GHN_SHOP_ID) },
+    data: { mode: staging ? "staging" : "unavailable", ready: staging && Boolean(env.GHN_TOKEN && env.GHN_SHOP_ID) },
   });
 });
 
@@ -36,17 +30,33 @@ adminShippingRouter.get("/orders/:orderId/shipment", async (request, response, n
   } catch (error) { next(error); }
 });
 
+adminShippingRouter.post("/orders/:orderId/shipment/print", async (request, response, next) => {
+  response.set("Cache-Control", "no-store");
+  try {
+    const { orderId } = z.object({ orderId: z.string().uuid() }).parse(request.params);
+    const shipment = await prisma.shipment.findUnique({
+      where: { orderId },
+      select: { provider: true, trackingCode: true, rawPayload: true },
+    });
+    if (!shipment) throw new HttpError(404, "Đơn hàng chưa có vận đơn.", "SHIPMENT_NOT_FOUND");
+
+    const stagingPayload = z.object({ environment: z.literal("staging") }).safeParse(shipment.rawPayload);
+    if (env.NODE_ENV === "production" || shipment.provider !== "GHN" || !shipment.trackingCode || !stagingPayload.success) {
+      throw new HttpError(409, "Chỉ vận đơn GHN staging đã tạo mới hỗ trợ in ở đây.", "SHIPMENT_PRINT_UNAVAILABLE");
+    }
+
+    const url = await getGhnStagingPrintUrl(shipment.trackingCode);
+    response.json({ success: true, data: { url } });
+  } catch (error) { next(error); }
+});
+
 adminShippingRouter.post("/orders/:orderId/shipment", async (request, response, next) => {
   try {
     const { orderId } = z.object({ orderId: z.string().uuid() }).parse(request.params);
-    const input = shippingInputSchema.parse(request.body ?? {});
-    if (env.NODE_ENV === "production" && (!input.provider || !input.trackingCode)) {
-      throw new HttpError(400, "Production requires the carrier name and tracking code before shipping an order", "SHIPPING_DETAILS_REQUIRED");
-    }
+    z.object({}).strict().parse(request.body ?? {});
+    if (env.NODE_ENV === "production") throw new HttpError(503, "GHN production chưa được bật trong project.", "GHN_PRODUCTION_NOT_CONFIGURED");
 
-    let ghnLabel: Awaited<ReturnType<typeof createGhnStagingShipment>> | null = null;
-    if (env.GHN_MODE === "staging") {
-      const orderForGhn = await prisma.order.findUnique({
+    const orderForGhn = await prisma.order.findUnique({
         where: { id: orderId },
         select: {
           id: true, code: true, customerName: true, phone: true, province: true, district: true, ward: true, addressDetail: true,
@@ -54,18 +64,17 @@ adminShippingRouter.post("/orders/:orderId/shipment", async (request, response, 
           shipment: { select: { id: true } },
           items: { select: { productName: true, sku: true, quantity: true, unitPriceVnd: true, variant: { select: { weightG: true, packLengthMm: true, packWidthMm: true, packHeightMm: true } } } },
         },
-      });
-      if (!orderForGhn) throw new HttpError(404, "Order not found", "ORDER_NOT_FOUND");
-      if (orderForGhn.shipment) throw new HttpError(409, "A shipment already exists for this order", "SHIPMENT_ALREADY_EXISTS");
-      if (orderForGhn.orderStatus !== "PACKING") throw new HttpError(409, "Order must be PACKING before a shipment can be created", "ORDER_NOT_READY_TO_SHIP");
-      if (!orderForGhn.isDemo) throw new HttpError(409, "GHN staging only accepts demo orders", "GHN_DEMO_ORDERS_ONLY");
-      try {
-        assertOrderTransition({ orderStatus: orderForGhn.orderStatus, paymentStatus: orderForGhn.paymentStatus, requiresDeposit: orderForGhn.depositRequiredVnd > 0 }, "SHIPPED");
-      } catch (error) {
-        throw new HttpError(409, error instanceof Error ? error.message : "Order cannot be shipped", "ORDER_NOT_READY_TO_SHIP");
-      }
-      ghnLabel = await createGhnStagingShipment(orderForGhn);
+    });
+    if (!orderForGhn) throw new HttpError(404, "Order not found", "ORDER_NOT_FOUND");
+    if (orderForGhn.shipment) throw new HttpError(409, "A shipment already exists for this order", "SHIPMENT_ALREADY_EXISTS");
+    if (orderForGhn.orderStatus !== "PACKING") throw new HttpError(409, "Order must be PACKING before a shipment can be created", "ORDER_NOT_READY_TO_SHIP");
+    if (!orderForGhn.isDemo) throw new HttpError(409, "GHN staging only accepts demo orders", "GHN_DEMO_ORDERS_ONLY");
+    try {
+      assertOrderTransition({ orderStatus: orderForGhn.orderStatus, paymentStatus: orderForGhn.paymentStatus, requiresDeposit: orderForGhn.depositRequiredVnd > 0 }, "SHIPPED");
+    } catch (error) {
+      throw new HttpError(409, error instanceof Error ? error.message : "Order cannot be shipped", "ORDER_NOT_READY_TO_SHIP");
     }
+    const ghnLabel = await createGhnStagingShipment(orderForGhn);
 
     const result = await prisma.$transaction(async (tx) => {
       const order = await tx.order.findUnique({
@@ -102,21 +111,7 @@ adminShippingRouter.post("/orders/:orderId/shipment", async (request, response, 
       });
       if (changed.count !== 1) throw new HttpError(409, "Order changed concurrently; reload and retry", "ORDER_CHANGED_CONCURRENTLY");
 
-      const label = ghnLabel ?? (env.NODE_ENV === "production"
-        ? {
-            provider: input.provider!,
-            trackingCode: input.trackingCode!,
-            status: "CREATED",
-            feeGrossVnd: order.shippingFeeGrossVnd,
-            codAmountVnd: order.codAmountVnd,
-            rawPayload: { manual: true, orderCode: order.code, createdAt: new Date().toISOString() },
-          }
-        : createMockShipment({
-            orderCode: order.code,
-            shippingFeeGrossVnd: order.shippingFeeGrossVnd,
-            codAmountVnd: order.codAmountVnd,
-          }));
-      const shipment = await tx.shipment.create({ data: { orderId, ...label } });
+      const shipment = await tx.shipment.create({ data: { orderId, ...ghnLabel } });
       await tx.orderEvent.create({
         data: {
           orderId,
