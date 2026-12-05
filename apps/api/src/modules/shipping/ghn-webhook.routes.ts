@@ -159,9 +159,11 @@ ghnWebhookRouter.post("/order-status", async (request, response, next) => {
         },
       });
 
-      const emailLogId = orderStatusChanged && orderStatus === "SHIPPED"
-        ? await recordOrderEmail(tx, shipment.orderId, "ORDER_SHIPPED", shipment.order.email)
-        : null;
+      let emailLogId: string | null = null;
+      if (orderStatusChanged && (orderStatus === "SHIPPED" || orderStatus === "CANCELLED")) {
+        const emailType = orderStatus === "CANCELLED" ? "ORDER_CANCELLED" : "ORDER_SHIPPED";
+        emailLogId = await recordOrderEmail(tx, shipment.orderId, emailType, shipment.order.email);
+      }
       return { found: true as const, changed: true, emailLogId };
     });
 

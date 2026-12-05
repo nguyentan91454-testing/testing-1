@@ -93,6 +93,45 @@ describe("GHN order status webhook", () => {
     expect(emailMock.recordOrderEmail).toHaveBeenCalledOnce();
   });
 
+  it("queues the cancellation email only when the callback cancels the order", async () => {
+    const orderId = "00000000-0000-4000-8000-000000000001";
+    const customerEmail = "customer@example.com";
+    const cancelledAt = "2026-12-04T03:00:00.000Z";
+    const headers = { "content-type": "application/json", "x-ghn-webhook-secret": "test-webhook-secret-123456" };
+    const payload = { ShopID: 12345, OrderCode: "LADTEST", Type: "switch_status", Status: "cancel" };
+
+    const response = await fetch(baseUrl + "/webhooks/ghn/order-status", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ ...payload, Time: cancelledAt }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ found: true, changed: true });
+    expect(prismaMock.order.update).toHaveBeenCalledWith({ where: { id: orderId }, data: { orderStatus: "CANCELLED" } });
+    expect(emailMock.recordOrderEmail).toHaveBeenCalledExactlyOnceWith(prismaMock, orderId, "ORDER_CANCELLED", customerEmail);
+    expect(emailMock.notifyEmailWorker).toHaveBeenCalledExactlyOnceWith("email-log-id");
+
+    prismaMock.shipment.findFirst.mockResolvedValueOnce({
+      id: "shipment-id",
+      orderId,
+      status: "CANCELLED",
+      rawPayload: { ghn: { lastStatus: "cancel", lastEventAt: cancelledAt } },
+      order: { orderStatus: "CANCELLED", email: customerEmail, deliveredAt: null },
+    });
+
+    const repeated = await fetch(baseUrl + "/webhooks/ghn/order-status", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ ...payload, Time: "2026-12-04T03:01:00.000Z" }),
+    });
+
+    expect(repeated.status).toBe(200);
+    expect(await repeated.json()).toMatchObject({ found: true, changed: false });
+    expect(emailMock.recordOrderEmail).toHaveBeenCalledOnce();
+    expect(emailMock.notifyEmailWorker).toHaveBeenCalledOnce();
+  });
+
   it("rejects callbacks for another GHN shop", async () => {
     const response = await fetch(baseUrl + "/webhooks/ghn/order-status", {
       method: "POST",
