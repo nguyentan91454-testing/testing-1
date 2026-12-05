@@ -47,14 +47,34 @@ function layout(title: string, bodyText: string, bodyHtml: string): RenderedEmai
   };
 }
 
-function renderOrderSummaryEmail(order: EmailOrder, shipped = false): RenderedEmail {
-  const subject = shipped ? `Đơn ${order.code} đang được giao` : `Konyappi Shop đã nhận đơn ${order.code}`;
-  const heading = shipped ? "Đơn hàng đang được giao" : "Đã nhận đơn hàng";
-  const greeting = shipped
-    ? `Chào ${order.customerName}, đơn hàng của bạn đã được bàn giao cho đơn vị vận chuyển.`
-    : `Chào ${order.customerName}, cảm ơn bạn đã đặt hàng tại Konyappi Shop.`;
-  const trackingCode = shipped ? order.shipment?.trackingCode : null;
-  const pendingAdvanceVnd = order.paymentStatus === "DEPOSIT_PENDING"
+function renderOrderSummaryEmail(type: Exclude<OrderEmailType, "PAYMENT_RECEIVED">, order: EmailOrder): RenderedEmail {
+  const messages = {
+    ORDER_CONFIRMATION: {
+      subject: `Konyappi Shop đã nhận đơn ${order.code}`,
+      heading: "Đã nhận đơn hàng",
+      message: "cảm ơn bạn đã đặt hàng tại Konyappi Shop.",
+    },
+    ORDER_SHIPPED: {
+      subject: `Đơn ${order.code} đang được giao`,
+      heading: "Đơn hàng đang được giao",
+      message: "đơn hàng của bạn đã được bàn giao cho đơn vị vận chuyển.",
+    },
+    ORDER_CANCELLED: {
+      subject: `Đơn ${order.code} đã được hủy`,
+      heading: "Đơn hàng đã được hủy",
+      message: "đơn hàng của bạn đã được hủy.",
+    },
+  };
+  const { subject, heading, message } = messages[type];
+  const greeting = `Chào ${order.customerName}, ${message}`;
+  const cancelled = type === "ORDER_CANCELLED";
+  const trackingCode = type === "ORDER_SHIPPED" ? order.shipment?.trackingCode : null;
+  const linkLabel = cancelled ? "Xem chi tiết đơn hàng" : "Theo dõi đơn hàng";
+  const totalLabel = cancelled ? "Tổng đơn trước khi hủy" : "Tổng đơn hàng";
+  const supportMessage = order.paidVnd > 0
+    ? "Vui lòng liên hệ Konyappi Shop để được hỗ trợ về khoản đã thanh toán."
+    : "Nếu bạn cần hỗ trợ, vui lòng liên hệ Konyappi Shop.";
+  const pendingAdvanceVnd = !cancelled && order.paymentStatus === "DEPOSIT_PENDING"
     ? Math.max(0, order.depositRequiredVnd - order.paidVnd)
     : 0;
   const totals: Array<[string, string]> = [
@@ -62,9 +82,9 @@ function renderOrderSummaryEmail(order: EmailOrder, shipped = false): RenderedEm
     ["Phí giao hàng", order.shippingFeeCustomerVnd === 0 ? "Miễn phí" : money(order.shippingFeeCustomerVnd)],
   ];
   if (order.discountVnd > 0) totals.push(["Giảm giá", `−${money(order.discountVnd)}`]);
-  totals.push(["Tổng đơn hàng", money(order.totalVnd)], ["Đã thanh toán", money(order.paidVnd)]);
+  totals.push([totalLabel, money(order.totalVnd)], ["Đã thanh toán", money(order.paidVnd)]);
   if (pendingAdvanceVnd > 0) totals.push(["Cần thanh toán trước", money(pendingAdvanceVnd)]);
-  totals.push(["Thu khi giao hàng", money(order.codAmountVnd)]);
+  if (!cancelled) totals.push(["Thu khi giao hàng", money(order.codAmountVnd)]);
 
   const items = order.items.map((item) => {
     const productName = escapeHtml(item.productName);
@@ -87,7 +107,7 @@ function renderOrderSummaryEmail(order: EmailOrder, shipped = false): RenderedEm
   }).join("");
 
   const summary = totals.map(([label, amount]) => {
-    const total = label === "Tổng đơn hàng";
+    const total = label === totalLabel;
     const style = total ? "padding:10px 0;border-top:1px solid #dce2dc;font-size:16px;font-weight:bold" : "padding:4px 0";
     return `<tr>
       <td style="${style}">${label}</td>
@@ -98,7 +118,7 @@ function renderOrderSummaryEmail(order: EmailOrder, shipped = false): RenderedEm
   const trackingLink = order.trackingUrl
     ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:16px">
         <tr><td bgcolor="#214431" style="border-radius:6px">
-          <a href="${escapeHtml(order.trackingUrl)}" style="display:inline-block;padding:12px 18px;color:#ffffff;text-decoration:none;font-size:14px;font-weight:bold;line-height:20px;mso-padding-alt:0"><!--[if mso]>&emsp;<![endif]-->Theo dõi đơn hàng<!--[if mso]>&emsp;<![endif]--></a>
+          <a href="${escapeHtml(order.trackingUrl)}" style="display:inline-block;padding:12px 18px;color:#ffffff;text-decoration:none;font-size:14px;font-weight:bold;line-height:20px;mso-padding-alt:0"><!--[if mso]>&emsp;<![endif]-->${linkLabel}<!--[if mso]>&emsp;<![endif]--></a>
         </td></tr>
       </table>`
     : "";
@@ -111,7 +131,7 @@ function renderOrderSummaryEmail(order: EmailOrder, shipped = false): RenderedEm
       greeting,
       `Mã đơn hàng: ${order.code}`,
       ...(trackingCode ? [`Mã vận đơn: ${trackingCode}`] : []),
-      ...(order.trackingUrl ? [`Theo dõi đơn: ${order.trackingUrl}`] : []),
+      ...(order.trackingUrl ? [`${cancelled ? "Xem chi tiết đơn" : "Theo dõi đơn"}: ${order.trackingUrl}`] : []),
       "",
       "Sản phẩm đã đặt",
       ...order.items.map((item) => {
@@ -121,7 +141,7 @@ function renderOrderSummaryEmail(order: EmailOrder, shipped = false): RenderedEm
       "",
       ...totals.map(([label, amount]) => `${label}: ${amount}`),
       "",
-      "Cảm ơn bạn đã đặt hàng tại Konyappi Shop.",
+      cancelled ? supportMessage : "Cảm ơn bạn đã đặt hàng tại Konyappi Shop.",
     ].join("\n"),
     html: `<!doctype html>
 <html lang="vi">
@@ -163,6 +183,7 @@ function renderOrderSummaryEmail(order: EmailOrder, shipped = false): RenderedEm
               </table>
             </td></tr>
           </table>
+          ${cancelled ? `<p style="margin:16px 0 0;color:#59645d;font-size:14px;line-height:1.6">${supportMessage}</p>` : ""}
         </td></tr>
       </table>
       <!--[if mso]></td></tr></table><![endif]-->
@@ -174,16 +195,9 @@ function renderOrderSummaryEmail(order: EmailOrder, shipped = false): RenderedEm
 }
 
 export function renderOrderEmail(type: OrderEmailType, order: EmailOrder): RenderedEmail {
+  if (type !== "PAYMENT_RECEIVED") return renderOrderSummaryEmail(type, order);
+
   const name = escapeHtml(order.customerName);
   const code = escapeHtml(order.code);
-  switch (type) {
-    case "ORDER_CONFIRMATION":
-      return renderOrderSummaryEmail(order);
-    case "PAYMENT_RECEIVED":
-      return layout(`Đã nhận thanh toán đơn ${order.code}`, `Chào ${order.customerName},\nKonyappi Shop đã nhận thanh toán cho đơn ${order.code}.\nĐã thanh toán: ${money(order.paidVnd)}\nCòn thu khi giao: ${money(order.codAmountVnd)}`, `<p>Chào ${name}, Konyappi Shop đã nhận thanh toán cho đơn <strong>${code}</strong>.</p><p>Đã thanh toán: <strong>${money(order.paidVnd)}</strong><br>Còn thu khi giao: ${money(order.codAmountVnd)}</p>`);
-    case "ORDER_SHIPPED":
-      return renderOrderSummaryEmail(order, true);
-    case "ORDER_CANCELLED":
-      return layout(`Đơn ${order.code} đã được hủy`, `Chào ${order.customerName},\nĐơn ${order.code} đã được hủy. Nếu bạn cần hỗ trợ, vui lòng liên hệ Konyappi Shop.`, `<p>Chào ${name}, đơn <strong>${code}</strong> đã được hủy.</p><p>Nếu bạn cần hỗ trợ, vui lòng liên hệ Konyappi Shop.</p>`);
-  }
+  return layout(`Đã nhận thanh toán đơn ${order.code}`, `Chào ${order.customerName},\nKonyappi Shop đã nhận thanh toán cho đơn ${order.code}.\nĐã thanh toán: ${money(order.paidVnd)}\nCòn thu khi giao: ${money(order.codAmountVnd)}`, `<p>Chào ${name}, Konyappi Shop đã nhận thanh toán cho đơn <strong>${code}</strong>.</p><p>Đã thanh toán: <strong>${money(order.paidVnd)}</strong><br>Còn thu khi giao: ${money(order.codAmountVnd)}</p>`);
 }

@@ -96,4 +96,39 @@ describe("order email templates", () => {
     expect(rendered.html).not.toContain("Theo dõi đơn hàng");
     expect(rendered.text).not.toContain("Mã vận đơn");
   });
+
+  it("shows cancelled order details, thumbnails, and support for recorded payments", () => {
+    const trackingUrl = "https://shop.example/orders/track?code=ORDER-123#token=signed-token";
+    const rendered = renderOrderEmail("ORDER_CANCELLED", {
+      ...sampleOrder,
+      orderStatus: "CANCELLED",
+      trackingUrl,
+      items: [{ ...sampleOrder.items[0]!, imageSrc: "cid:order-image-1@konyappi.shop" }],
+    });
+    expect(rendered.html).toContain("Đơn hàng đã được hủy</h1>");
+    expect(rendered.html).toContain('src="cid:order-image-1@konyappi.shop"');
+    expect(rendered.html).toContain(`href="${trackingUrl}"`);
+    expect(rendered.html).toContain("Xem chi tiết đơn hàng");
+    expect(rendered.text).toContain(`Xem chi tiết đơn: ${trackingUrl}`);
+    expect(rendered.text).toContain("Tổng đơn trước khi hủy: 1.000.000 đ");
+    expect(rendered.text).toContain("Đã thanh toán: 300.000 đ");
+    for (const body of [rendered.html, rendered.text]) {
+      expect(body).toContain("được hỗ trợ về khoản đã thanh toán");
+      expect(body).not.toMatch(/Mã vận đơn|Thu khi giao hàng|Cần thanh toán trước/);
+    }
+  });
+
+  it("omits payment requests and the order link for an unpaid cancellation without a link", () => {
+    const rendered = renderOrderEmail("ORDER_CANCELLED", {
+      ...sampleOrder,
+      orderStatus: "CANCELLED",
+      paidVnd: 0,
+      paymentStatus: "DEPOSIT_PENDING",
+    });
+    expect(rendered.html).toContain("Đèn &lt;b&gt;mây&lt;/b&gt;");
+    expect(rendered.html).not.toContain("Xem chi tiết đơn hàng");
+    expect(rendered.text).toContain("Đã thanh toán: 0 đ");
+    expect(rendered.text).toContain("Nếu bạn cần hỗ trợ, vui lòng liên hệ Konyappi Shop.");
+    expect(rendered.text).not.toMatch(/Cần thanh toán trước|Thu khi giao hàng/);
+  });
 });

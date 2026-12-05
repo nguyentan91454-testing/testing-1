@@ -137,7 +137,7 @@ async function deliverEmail(logId: string): Promise<void> {
       : null;
     const items = log.order.items;
     const imageUrls = new Map<string, string>();
-    if (type === "ORDER_CONFIRMATION" || type === "ORDER_SHIPPED") {
+    if (type !== "PAYMENT_RECEIVED") {
       const variants = await prisma.variant.findMany({
         where: { id: { in: items.filter((item) => !item.bundleId).map((item) => item.variantId) } },
         select: {
