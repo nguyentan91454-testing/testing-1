@@ -5,8 +5,6 @@ import { HttpError } from "../../http/errors.js";
 import { env } from "../../config/env.js";
 import { prisma } from "../../lib/prisma.js";
 import { recordAdminChange } from "./admin-audit.js";
-import { assertOrderTransition } from "../orders/order-state.js";
-import { notifyEmailWorker, recordOrderEmail } from "../email/email.service.js";
 import { createGhnStagingShipment, getGhnStagingPrintUrl } from "../shipping/ghn.js";
 
 export const adminShippingRouter = Router();
@@ -69,10 +67,8 @@ adminShippingRouter.post("/orders/:orderId/shipment", async (request, response, 
     if (orderForGhn.shipment) throw new HttpError(409, "A shipment already exists for this order", "SHIPMENT_ALREADY_EXISTS");
     if (orderForGhn.orderStatus !== "PACKING") throw new HttpError(409, "Order must be PACKING before a shipment can be created", "ORDER_NOT_READY_TO_SHIP");
     if (!orderForGhn.isDemo) throw new HttpError(409, "GHN staging only accepts demo orders", "GHN_DEMO_ORDERS_ONLY");
-    try {
-      assertOrderTransition({ orderStatus: orderForGhn.orderStatus, paymentStatus: orderForGhn.paymentStatus, requiresDeposit: orderForGhn.depositRequiredVnd > 0 }, "SHIPPED");
-    } catch (error) {
-      throw new HttpError(409, error instanceof Error ? error.message : "Order cannot be shipped", "ORDER_NOT_READY_TO_SHIP");
+    if (orderForGhn.depositRequiredVnd > 0 && !["DEPOSIT_PAID", "PAID"].includes(orderForGhn.paymentStatus)) {
+      throw new HttpError(409, "Deposit must be paid before a shipment can be created", "ORDER_NOT_READY_TO_SHIP");
     }
     const ghnLabel = await createGhnStagingShipment(orderForGhn);
 
@@ -95,34 +91,7 @@ adminShippingRouter.post("/orders/:orderId/shipment", async (request, response, 
       if (order.shipment) throw new HttpError(409, "A shipment already exists for this order", "SHIPMENT_ALREADY_EXISTS");
       if (order.orderStatus !== "PACKING") throw new HttpError(409, "Order must be PACKING before a shipment can be created", "ORDER_NOT_READY_TO_SHIP");
 
-      try {
-        assertOrderTransition({
-          orderStatus: order.orderStatus,
-          paymentStatus: order.paymentStatus,
-          requiresDeposit: order.depositRequiredVnd > 0,
-        }, "SHIPPED");
-      } catch (error) {
-        throw new HttpError(409, error instanceof Error ? error.message : "Order cannot be shipped", "ORDER_NOT_READY_TO_SHIP");
-      }
-
-      const changed = await tx.order.updateMany({
-        where: { id: orderId, orderStatus: "PACKING", paymentStatus: order.paymentStatus },
-        data: { orderStatus: "SHIPPED" },
-      });
-      if (changed.count !== 1) throw new HttpError(409, "Order changed concurrently; reload and retry", "ORDER_CHANGED_CONCURRENTLY");
-
       const shipment = await tx.shipment.create({ data: { orderId, ...ghnLabel } });
-      await tx.orderEvent.create({
-        data: {
-          orderId,
-          type: "STATUS_CHANGED",
-          fromStatus: "PACKING",
-          toStatus: "SHIPPED",
-          actor: `admin:${request.admin!.id}`,
-          payload: { shipmentId: shipment.id, trackingCode: shipment.trackingCode, provider: shipment.provider },
-        },
-      });
-      const emailLogId = await recordOrderEmail(tx, orderId, "ORDER_SHIPPED", order.email);
       await recordAdminChange(tx, {
         adminId: request.admin!.id,
         action: "SHIPMENT_CREATED",
@@ -130,11 +99,10 @@ adminShippingRouter.post("/orders/:orderId/shipment", async (request, response, 
         entityId: shipment.id,
         after: { orderId, provider: shipment.provider, trackingCode: shipment.trackingCode, codAmountVnd: shipment.codAmountVnd },
       });
-      return { shipment, emailLogId };
+      return shipment;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
-    await notifyEmailWorker(result.emailLogId);
-    response.status(201).json({ success: true, data: result.shipment });
+    response.status(201).json({ success: true, data: result });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       next(new HttpError(409, "A shipment already exists for this order", "SHIPMENT_ALREADY_EXISTS"));

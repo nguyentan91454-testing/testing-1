@@ -9,6 +9,7 @@ Trong file .env ở thư mục gốc project, đặt:
 ~~~env
 GHN_TOKEN=<token staging của GHN>
 GHN_SHOP_ID=<shop id staging của GHN>
+GHN_WEBHOOK_SECRET=<chuỗi bí mật tối thiểu 24 ký tự>
 GHN_REQUIRED_NOTE=KHONGCHOXEMHANG
 ~~~
 
@@ -32,5 +33,8 @@ Sản phẩm phải có weightG, packLengthMm, packWidthMm và packHeightMm. N�
 - GET /api/v1/admin/shipping/config xem app đang ở mock hay staging.
 - POST /api/v1/admin/orders/:orderId/shipment tạo vận đơn.
 - POST /api/v1/admin/orders/:orderId/shipment/print cấp URL in A5 từ GHN.
+- POST /api/v1/webhooks/ghn/order-status nhận trạng thái từ GHN. Cấu hình header X-GHN-Webhook-Secret trùng giá trị GHN_WEBHOOK_SECRET trong GHN Developer Portal.
+
+Sau khi tạo vận đơn, đơn trong app giữ trạng thái Đang đóng gói và vận đơn là Chờ lấy hàng. Chỉ callback GHN xác nhận picked mới chuyển đơn sang Đang giao.
 
 Endpoint GHN dùng trong staging là https://dev-online-gateway.ghn.vn/shiip/public-api.

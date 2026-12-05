@@ -6,7 +6,7 @@ import { rateLimit } from "express-rate-limit";
 import { env } from "../../config/env.js";
 import { HttpError } from "../../http/errors.js";
 import { prisma } from "../../lib/prisma.js";
-import { optionalCustomer } from "../../http/customer-auth.js";
+import { optionalCustomer, requireCustomer } from "../../http/customer-auth.js";
 import { calculatePrice } from "../pricing/pricing.js";
 import { couponDiscount, couponIdentityHashes, requireCouponAccount } from "../pricing/coupon.js";
 import { buildMockVietQr, createOrderTrackingToken, getMockPaymentStatus, hashOrderTrackingToken, matchesOrderTrackingToken, verifyOrderTrackingToken } from "./mock-payment.js";
@@ -27,6 +27,11 @@ const checkoutSchema = z.object({
 export const checkoutRouter = Router();
 const mockPaymentLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 10, standardHeaders: "draft-8", legacyHeaders: false });
 const publicTrackingLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 5, standardHeaders: "draft-8", legacyHeaders: false });
+const customerOrdersQuery = z.object({
+  status: z.enum(["ALL", "PROCESSING", "SHIPPED", "DELIVERED", "CLOSED"]).default("ALL"),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(20).default(10),
+});
 
 function checkoutPayment(orderCode: string, payment: { id: string; type: "FULL" | "DEPOSIT" | "COD"; amountVnd: number; status: "PENDING" | "SUCCEEDED" | "FAILED" } | null) {
   if (!payment || payment.status !== "PENDING") return null;
@@ -47,6 +52,61 @@ async function getTrackedOrderId(orderCode: string, token: string): Promise<stri
   if (!order || order.code !== orderCode || !matchesOrderTrackingToken(token, order.trackingTokenHash)) throw new HttpError(404, "Không tìm thấy đơn hàng", "ORDER_TRACKING_NOT_FOUND");
   return order.id;
 }
+
+const customerOrderSelect = {
+  id: true,
+  code: true,
+  orderStatus: true,
+  paymentStatus: true,
+  paymentMethod: true,
+  totalVnd: true,
+  paidVnd: true,
+  codAmountVnd: true,
+  createdAt: true,
+  updatedAt: true,
+  items: { select: { productName: true, variantName: true, quantity: true, unitPriceVnd: true } },
+  shipment: { select: { provider: true, trackingCode: true, status: true } },
+} as const;
+
+checkoutRouter.get("/mine", requireCustomer, async (request, response, next) => {
+  try {
+    const query = customerOrdersQuery.parse(request.query);
+    const statusFilter: Prisma.OrderWhereInput = query.status === "PROCESSING"
+      ? { orderStatus: { in: ["PENDING", "CONFIRMED", "PACKING"] } }
+      : query.status === "CLOSED"
+        ? { orderStatus: { in: ["CANCELLED", "RETURNED"] } }
+        : query.status === "ALL" ? {} : { orderStatus: query.status };
+    const where = { userId: request.customer!.id, ...statusFilter };
+    const [orders, total] = await prisma.$transaction([
+      prisma.order.findMany({ where, orderBy: { createdAt: "desc" }, skip: (query.page - 1) * query.limit, take: query.limit, select: customerOrderSelect }),
+      prisma.order.count({ where }),
+    ]);
+    response.json({ success: true, data: orders, meta: { page: query.page, limit: query.limit, total, totalPages: Math.ceil(total / query.limit) } });
+  } catch (error) { next(error); }
+});
+
+checkoutRouter.get("/mine/:orderId", requireCustomer, async (request, response, next) => {
+  try {
+    const { orderId } = z.object({ orderId: z.string().uuid() }).parse(request.params);
+    const order = await prisma.order.findFirst({ where: { id: orderId, userId: request.customer!.id }, select: {
+      ...customerOrderSelect,
+      customerName: true,
+      phone: true,
+      province: true,
+      district: true,
+      ward: true,
+      addressDetail: true,
+      shippingFeeGrossVnd: true,
+      shippingFeeCustomerVnd: true,
+      discountVnd: true,
+      subtotalVnd: true,
+      note: true,
+      events: { orderBy: { createdAt: "asc" }, select: { type: true, fromStatus: true, toStatus: true, createdAt: true } },
+    } });
+    if (!order) throw new HttpError(404, "Không tìm thấy đơn hàng trong tài khoản.", "ORDER_NOT_FOUND");
+    response.json({ success: true, data: order });
+  } catch (error) { next(error); }
+});
 
 async function confirmMockPayment(orderId: string) {
   const result = await prisma.$transaction(async (tx) => {

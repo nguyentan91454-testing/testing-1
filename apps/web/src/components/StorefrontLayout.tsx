@@ -69,7 +69,7 @@ export function StorefrontLayout() {
           </form>
           <div className="header-actions">
             <Link className="header-text-link" to="/products">Khám phá</Link>
-            {customer.data ? <div className="customer-account-menu-wrap" ref={accountMenuRef}><button className="customer-account-link" aria-haspopup="menu" aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen((open) => !open)} title="Mở menu tài khoản"><CustomerAvatar customerId={customer.data.id} avatarUrl={customer.data.avatarUrl} size={16}/><span>{customer.data.name||"Tài khoản"}</span><ChevronDown size={13}/></button>{accountMenuOpen&&<div className="customer-account-menu" role="menu"><Link role="menuitem" to="/account" onClick={()=>setAccountMenuOpen(false)}><UserRound size={16}/><span>Thông tin cá nhân</span></Link><button role="menuitem" type="button" onClick={()=>logout.mutate()} disabled={logout.isPending}><LogOut size={16}/><span>{logout.isPending?"Đang đăng xuất…":"Đăng xuất"}</span></button></div>}</div> : <Link className="customer-account-link" to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} aria-label="Đăng nhập"><UserRound size={17}/><span>Đăng nhập</span></Link>}
+            {customer.data ? <div className="customer-account-menu-wrap" ref={accountMenuRef}><button className="customer-account-link" aria-haspopup="menu" aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen((open) => !open)} title="Mở menu tài khoản"><CustomerAvatar customerId={customer.data.id} avatarUrl={customer.data.avatarUrl} size={16}/><span>{customer.data.name||"Tài khoản"}</span><ChevronDown size={13}/></button>{accountMenuOpen&&<div className="customer-account-menu" role="menu"><Link role="menuitem" to="/account" onClick={()=>setAccountMenuOpen(false)}><UserRound size={16}/><span>Thông tin cá nhân</span></Link><Link role="menuitem" to="/account/orders" onClick={()=>setAccountMenuOpen(false)}><ShoppingBag size={16}/><span>Đơn mua</span></Link><button role="menuitem" type="button" onClick={()=>logout.mutate()} disabled={logout.isPending}><LogOut size={16}/><span>{logout.isPending?"Đang đăng xuất…":"Đăng xuất"}</span></button></div>}</div> : <Link className="customer-account-link" to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} aria-label="Đăng nhập"><UserRound size={17}/><span>Đăng nhập</span></Link>}
             <Link className="bag-link" to="/cart" aria-label={`Giỏ hàng, ${cartCount} sản phẩm`}><ShoppingBag size={21} /><span>Giỏ hàng</span><b>{cartQuery.isLoading ? "–" : cartCount}</b></Link>
             <ThemeToggle />
           </div>
@@ -86,14 +86,14 @@ export function StorefrontLayout() {
           <Link to="/products"><PackageSearch size={15} /> Sản phẩm</Link>
           <Link to="/#spaces"><Compass size={15} /> Chọn theo phòng</Link>
           <Link to="/#lighting"><Lightbulb size={15} /> Tính ánh sáng</Link>
-          <Link to="/orders/track"><PackageSearch size={15} /> Tra cứu đơn</Link>
+          {customer.data ? <Link to="/account/orders"><PackageSearch size={15} /> Đơn mua</Link> : <Link to={`/login?next=${encodeURIComponent("/account/orders")}`}><PackageSearch size={15} /> Đơn mua</Link>}
         </nav>
       </header>
       <main><Outlet /></main>
       <footer className="site-footer">
         <div className="wrap footer-top">
           <div><Link to="/" className="wordmark footer-wordmark"><span className="wordmark-mark">K</span><span>Konyappi Shop<small>LIGHTING & LIVING</small></span></Link><p>Ánh sáng dịu dàng cho những điều thân thuộc.</p></div>
-          <div className="footer-links"><div><strong>Khám phá</strong><Link to="/products">Tất cả sản phẩm</Link><Link to="/#spaces">Theo không gian</Link><Link to="/#lighting">Tính ánh sáng</Link><Link to="/orders/track">Tra cứu đơn hàng</Link></div><div><strong>Thông tin</strong><Link to="/chinh-sach-bao-hanh">Chính sách bảo hành</Link><Link to="/chinh-sach-van-chuyen-cod">Vận chuyển & COD</Link><Link to="/chinh-sach-quyen-rieng-tu">Quyền riêng tư</Link><span>Không nhận thanh toán thật</span></div></div>
+          <div className="footer-links"><div><strong>Khám phá</strong><Link to="/products">Tất cả sản phẩm</Link><Link to="/#spaces">Theo không gian</Link><Link to="/#lighting">Tính ánh sáng</Link>{customer.data ? <Link to="/account/orders">Đơn mua</Link> : <Link to={`/login?next=${encodeURIComponent("/account/orders")}`}>Đơn mua</Link>}<Link to="/orders/track">Tra cứu đơn không đăng nhập</Link></div><div><strong>Thông tin</strong><Link to="/chinh-sach-bao-hanh">Chính sách bảo hành</Link><Link to="/chinh-sach-van-chuyen-cod">Vận chuyển & COD</Link><Link to="/chinh-sach-quyen-rieng-tu">Quyền riêng tư</Link><span>Không nhận thanh toán thật</span></div></div>
         </div>
         <div className="wrap image-credit">Ảnh không gian minh họa từ <a href="https://unsplash.com/license" target="_blank" rel="noreferrer">Unsplash</a>.</div>
         <div className="wrap footer-bottom"><span>© 2026 Konyappi Shop</span><span>Designed for the way home feels.</span></div>

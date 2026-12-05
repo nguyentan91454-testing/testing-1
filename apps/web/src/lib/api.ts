@@ -17,6 +17,32 @@ export interface CustomerAddress {
   createdAt: string;
   updatedAt: string;
 }
+export type CustomerOrder = {
+  id: string;
+  code: string;
+  orderStatus: string;
+  paymentStatus: string;
+  paymentMethod: string;
+  totalVnd: number;
+  paidVnd: number;
+  codAmountVnd: number;
+  createdAt: string;
+  updatedAt: string;
+  items: Array<{ productName: string; variantName: string | null; quantity: number; unitPriceVnd: number }>;
+  shipment: { provider: string; trackingCode: string | null; status: string } | null;
+  customerName?: string;
+  phone?: string;
+  province?: string;
+  district?: string;
+  ward?: string;
+  addressDetail?: string;
+  shippingFeeGrossVnd?: number;
+  shippingFeeCustomerVnd?: number;
+  discountVnd?: number;
+  subtotalVnd?: number;
+  note?: string | null;
+  events?: Array<{ type: string; fromStatus: string | null; toStatus: string | null; createdAt: string }>;
+};
 export type ProfileUpdate = Partial<Pick<Customer, "name" | "phone" | "province" | "ward" | "addressDetail">>;
 export type FirebaseLoginResult = Customer & { isNewAccount: boolean };
 export interface RegistrationResult { verificationRequired: true; emailSent: boolean; email: string }
@@ -78,6 +104,8 @@ export const api = {
   removeCoupon: () => request<Cart>("/cart/coupon", { method: "DELETE" }),
   customer: () => request<Customer>("/auth/me"),
   addresses: () => request<CustomerAddress[]>("/auth/addresses"),
+  customerOrders: (status = "ALL", page = 1) => requestWithMeta<CustomerOrder[]>("/orders/mine?status=" + encodeURIComponent(status) + "&page=" + page + "&limit=10"),
+  customerOrder: (id: string) => request<CustomerOrder>("/orders/mine/" + encodeURIComponent(id)),
   createAddress: (input: Omit<CustomerAddress, "id" | "createdAt" | "updatedAt">) => request<CustomerAddress>("/auth/addresses", { method: "POST", body: JSON.stringify(input) }),
   updateAddress: (id: string, input: Partial<Omit<CustomerAddress, "id" | "createdAt" | "updatedAt">>) => request<CustomerAddress>(`/auth/addresses/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
   setDefaultAddress: (id: string) => request<CustomerAddress>(`/auth/addresses/${id}/default`, { method: "POST" }),

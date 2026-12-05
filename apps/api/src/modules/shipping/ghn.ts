@@ -186,7 +186,7 @@ export async function createGhnStagingShipment(input: GhnShipmentInput, config: 
   return {
     provider: "GHN",
     trackingCode: response.order_code,
-    status: "CREATED",
+    status: "WAITING_FOR_PICKUP",
     feeGrossVnd,
     codAmountVnd: input.codAmountVnd,
     rawPayload: { environment: "staging", expectedDeliveryTime: typeof response.expected_delivery_time === "string" ? response.expected_delivery_time : null },

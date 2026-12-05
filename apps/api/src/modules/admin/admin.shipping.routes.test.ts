@@ -22,7 +22,7 @@ vi.mock("../shipping/ghn.js", () => ({
   createGhnStagingShipment: vi.fn().mockResolvedValue({
     provider: "GHN",
     trackingCode: "LADTEST",
-    status: "CREATED",
+    status: "WAITING_FOR_PICKUP",
     feeGrossVnd: 28_000,
     codAmountVnd: 420_000,
     rawPayload: { environment: "staging" },
@@ -92,19 +92,16 @@ beforeEach(() => {
 });
 
 describe("admin shipping endpoints", () => {
-  it("creates a GHN label, ships the order, and queues a notification atomically", async () => {
+  it("creates a GHN label while the order remains PACKING", async () => {
     const response = await fetch(`${baseUrl}/admin/orders/${orderId}/shipment`, { method: "POST" });
     const body = await response.json() as { data: { provider: string; trackingCode: string; codAmountVnd: number } };
 
     expect(response.status).toBe(201);
-    expect(body.data).toMatchObject({ provider: "GHN", trackingCode: "LADTEST", codAmountVnd: 420_000 });
-    expect(prismaMock.order.updateMany).toHaveBeenCalledWith({
-      where: { id: orderId, orderStatus: "PACKING", paymentStatus: "COD_PENDING" },
-      data: { orderStatus: "SHIPPED" },
-    });
-    expect(prismaMock.orderEvent.create).toHaveBeenCalledOnce();
-    expect(emailMock.recordOrderEmail).toHaveBeenCalledWith(prismaMock, orderId, "ORDER_SHIPPED", "customer@example.com");
-    expect(emailMock.notifyEmailWorker).toHaveBeenCalledWith("email-log-id");
+    expect(body.data).toMatchObject({ provider: "GHN", trackingCode: "LADTEST", codAmountVnd: 420_000, status: "WAITING_FOR_PICKUP" });
+    expect(prismaMock.order.updateMany).not.toHaveBeenCalled();
+    expect(prismaMock.orderEvent.create).not.toHaveBeenCalled();
+    expect(emailMock.recordOrderEmail).not.toHaveBeenCalled();
+    expect(emailMock.notifyEmailWorker).not.toHaveBeenCalled();
     expect(prismaMock.auditLog.create).toHaveBeenCalledOnce();
   });
 

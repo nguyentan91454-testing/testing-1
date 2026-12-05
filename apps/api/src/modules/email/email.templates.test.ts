@@ -69,4 +69,31 @@ describe("order email templates", () => {
     expect(rendered.html).toContain("Đèn &lt;b&gt;mây&lt;/b&gt;");
     expect(rendered.text).not.toContain("Cần thanh toán trước");
   });
+
+  it("renders shipment details, tracking link and product images in both email formats", () => {
+    const rendered = renderOrderEmail("ORDER_SHIPPED", {
+      ...sampleOrder,
+      shipment: { trackingCode: "<TRACK&1>" },
+      trackingUrl: "https://shop.example/orders/track?code=ORDER-123#token=signed-token",
+      items: [{ ...sampleOrder.items[0]!, imageSrc: "cid:order-image-1@konyappi.shop" }],
+    });
+    expect(rendered.subject).toContain("đang được giao");
+    expect(rendered.html).toContain("Đơn hàng đang được giao");
+    expect(rendered.html).toContain("&lt;TRACK&amp;1&gt;");
+    expect(rendered.html).toContain('src="cid:order-image-1@konyappi.shop"');
+    expect(rendered.html).toContain("Theo dõi đơn hàng");
+    expect(rendered.text).toContain("Mã vận đơn: <TRACK&1>");
+    expect(rendered.text).toContain("Theo dõi đơn: https://shop.example/orders/track?code=ORDER-123#token=signed-token");
+    expect(rendered.text).toContain("Đèn <b>mây</b>");
+    expect(rendered.text).toContain("Thu khi giao hàng: 700.000 đ");
+    expect(rendered.html).not.toContain("Đã nhận đơn hàng</h1>");
+  });
+
+  it("renders shipment emails without unavailable tracking details", () => {
+    const rendered = renderOrderEmail("ORDER_SHIPPED", { ...sampleOrder, shipment: null, trackingUrl: null });
+    expect(rendered.html).toContain("Đơn hàng đang được giao");
+    expect(rendered.html).not.toContain("Mã vận đơn");
+    expect(rendered.html).not.toContain("Theo dõi đơn hàng");
+    expect(rendered.text).not.toContain("Mã vận đơn");
+  });
 });

@@ -26,6 +26,7 @@ const envSchema = z.object({
   ALLOW_MOCK_PAYMENTS: z.enum(["true", "false"]).default("false"),
   GHN_TOKEN: z.string().trim().default(""),
   GHN_SHOP_ID: z.string().trim().default("").refine((value) => !value || /^\d+$/.test(value), "GHN_SHOP_ID must be a positive integer"),
+  GHN_WEBHOOK_SECRET: z.string().trim().default("").refine((value) => !value || value.length >= 24, "GHN_WEBHOOK_SECRET must contain at least 24 characters"),
   GHN_REQUIRED_NOTE: z.enum(["KHONGCHOXEMHANG", "CHOXEMHANGKHONGTHU", "CHOTHUHANG"]).default("KHONGCHOXEMHANG"),
   APP_BASE_URL: z.string().url().default("http://localhost:3000"),
   API_BASE_URL: z.string().url().default("http://localhost:4000"),

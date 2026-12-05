@@ -19,6 +19,7 @@ import { adminRouter } from "./modules/admin/admin.routes.js";
 import { lightingRouter } from "./modules/lighting/lighting.routes.js";
 import { chatRouter } from "./modules/chatbot/chat.routes.js";
 import { taxonomyRouter } from "./modules/catalog/taxonomy.routes.js";
+import { ghnWebhookRouter } from "./modules/shipping/ghn-webhook.routes.js";
 
 export const app = express();
 
@@ -52,6 +53,7 @@ app.use("/api/v1/auth", customerAuthRouter);
 app.use("/api/v1/auth/addresses", customerAddressRouter);
 app.use("/api/v1/cart", cartRouter);
 app.use("/api/v1/orders", checkoutRouter);
+app.use("/api/v1/webhooks/ghn", ghnWebhookRouter);
 app.use("/api/v1/admin", adminRouter);
 app.use((_request, _response, next) => next(new HttpError(404, "Không tìm thấy tài nguyên", "NOT_FOUND")));
 app.use(errorHandler);

@@ -47,8 +47,13 @@ function layout(title: string, bodyText: string, bodyHtml: string): RenderedEmai
   };
 }
 
-function renderOrderConfirmation(order: EmailOrder): RenderedEmail {
-  const subject = `Konyappi Shop đã nhận đơn ${order.code}`;
+function renderOrderSummaryEmail(order: EmailOrder, shipped = false): RenderedEmail {
+  const subject = shipped ? `Đơn ${order.code} đang được giao` : `Konyappi Shop đã nhận đơn ${order.code}`;
+  const heading = shipped ? "Đơn hàng đang được giao" : "Đã nhận đơn hàng";
+  const greeting = shipped
+    ? `Chào ${order.customerName}, đơn hàng của bạn đã được bàn giao cho đơn vị vận chuyển.`
+    : `Chào ${order.customerName}, cảm ơn bạn đã đặt hàng tại Konyappi Shop.`;
+  const trackingCode = shipped ? order.shipment?.trackingCode : null;
   const pendingAdvanceVnd = order.paymentStatus === "DEPOSIT_PENDING"
     ? Math.max(0, order.depositRequiredVnd - order.paidVnd)
     : 0;
@@ -103,8 +108,9 @@ function renderOrderConfirmation(order: EmailOrder): RenderedEmail {
     text: [
       subject,
       "",
-      `Chào ${order.customerName}, Konyappi Shop đã nhận đơn hàng của bạn.`,
+      greeting,
       `Mã đơn hàng: ${order.code}`,
+      ...(trackingCode ? [`Mã vận đơn: ${trackingCode}`] : []),
       ...(order.trackingUrl ? [`Theo dõi đơn: ${order.trackingUrl}`] : []),
       "",
       "Sản phẩm đã đặt",
@@ -136,12 +142,13 @@ function renderOrderConfirmation(order: EmailOrder): RenderedEmail {
               <td style="padding-left:8px;color:#ffffff;font:bold 17px Georgia,serif">Konyappi Shop</td>
             </tr>
           </table>
-          <h1 style="margin:20px 0 8px;color:#ffffff;font:normal 32px/1.15 Georgia,serif">Đã nhận đơn hàng</h1>
-          <p style="margin:0;color:#edf3ed;font-size:14px;line-height:1.6;overflow-wrap:anywhere">Chào ${escapeHtml(order.customerName)}, cảm ơn bạn đã đặt hàng tại Konyappi Shop.</p>
+          <h1 style="margin:20px 0 8px;color:#ffffff;font:normal 32px/1.15 Georgia,serif">${heading}</h1>
+          <p style="margin:0;color:#edf3ed;font-size:14px;line-height:1.6;overflow-wrap:anywhere">${escapeHtml(greeting)}</p>
         </td></tr>
         <tr><td bgcolor="#fafbf9" style="padding:16px 20px;border-bottom:1px solid #dce2dc">
           <p style="margin:0 0 4px;color:#59645d;font-size:13px">Mã đơn hàng</p>
           <strong style="color:#214431;font-size:17px;overflow-wrap:anywhere">${escapeHtml(order.code)}</strong>
+          ${trackingCode ? `<p style="margin:12px 0 4px;color:#59645d;font-size:13px">Mã vận đơn</p><strong style="color:#214431;font-size:15px;overflow-wrap:anywhere">${escapeHtml(trackingCode)}</strong>` : ""}
           ${trackingLink}
         </td></tr>
         <tr><td style="padding:20px">
@@ -171,13 +178,11 @@ export function renderOrderEmail(type: OrderEmailType, order: EmailOrder): Rende
   const code = escapeHtml(order.code);
   switch (type) {
     case "ORDER_CONFIRMATION":
-      return renderOrderConfirmation(order);
+      return renderOrderSummaryEmail(order);
     case "PAYMENT_RECEIVED":
       return layout(`Đã nhận thanh toán đơn ${order.code}`, `Chào ${order.customerName},\nKonyappi Shop đã nhận thanh toán cho đơn ${order.code}.\nĐã thanh toán: ${money(order.paidVnd)}\nCòn thu khi giao: ${money(order.codAmountVnd)}`, `<p>Chào ${name}, Konyappi Shop đã nhận thanh toán cho đơn <strong>${code}</strong>.</p><p>Đã thanh toán: <strong>${money(order.paidVnd)}</strong><br>Còn thu khi giao: ${money(order.codAmountVnd)}</p>`);
-    case "ORDER_SHIPPED": {
-      const trackingCode = order.shipment?.trackingCode;
-      return layout(`Đơn ${order.code} đang được giao`, `Chào ${order.customerName},\nĐơn ${order.code} đã được bàn giao cho đơn vị vận chuyển.${trackingCode ? `\nMã vận đơn: ${trackingCode}` : ""}`, `<p>Chào ${name}, đơn <strong>${code}</strong> đã được bàn giao cho đơn vị vận chuyển.</p>${trackingCode ? `<p>Mã vận đơn: <strong>${escapeHtml(trackingCode)}</strong></p>` : ""}`);
-    }
+    case "ORDER_SHIPPED":
+      return renderOrderSummaryEmail(order, true);
     case "ORDER_CANCELLED":
       return layout(`Đơn ${order.code} đã được hủy`, `Chào ${order.customerName},\nĐơn ${order.code} đã được hủy. Nếu bạn cần hỗ trợ, vui lòng liên hệ Konyappi Shop.`, `<p>Chào ${name}, đơn <strong>${code}</strong> đã được hủy.</p><p>Nếu bạn cần hỗ trợ, vui lòng liên hệ Konyappi Shop.</p>`);
   }
