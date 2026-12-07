@@ -27,7 +27,7 @@ export interface ProductVariant {
   priceVnd: number;
   compareAtPriceVnd?: number | null;
   stockQty: number;
-  options?: Array<{ value: { name: string; optionType: { name: string } } }>;
+  options?: Array<{ value: { label: string; optionType: { name: string } } }>;
 }
 
 export interface Product {

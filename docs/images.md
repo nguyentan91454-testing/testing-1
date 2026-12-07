@@ -11,7 +11,7 @@
 
 ## Phạm vi ảnh catalog
 
-Ảnh catalog minh họa đúng loại mặt hàng và các đặc điểm nhìn thấy trong mô tả demo. Nguồn và tình trạng giấy phép nằm trong `original-sources.json` và `additions-sources.json` cạnh các file ảnh. Thông số, mã hàng và giá do catalog demo quy định.
+Ảnh catalog minh họa đúng loại mặt hàng và các đặc điểm nhìn thấy trong mô tả demo. Nguồn và tình trạng giấy phép nằm trong `original-sources.json`, `additions-sources.json` và `fresh-sources.json` cạnh các file ảnh. Thông số, mã hàng và giá do catalog demo quy định.
 
 Seed cập nhật ảnh không gian do seed cũ tạo ngay trên bản ghi ảnh hiện có. Sản phẩm có ảnh do quản trị viên gán giữ ảnh đó.
 

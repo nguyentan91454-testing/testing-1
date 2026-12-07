@@ -13,7 +13,7 @@ type DemoImage = {
 export async function loadDemoProductImages() {
   const directory = new URL("../../web/public/images/catalog/", import.meta.url);
   const manifests = await Promise.all(
-    ["original-sources.json", "additions-sources.json"].map(async (file) =>
+    ["original-sources.json", "additions-sources.json", "fresh-sources.json"].map(async (file) =>
       JSON.parse(await readFile(new URL(file, directory), "utf8")) as DemoImage[],
     ),
   );

@@ -5,7 +5,13 @@ import dotenv from "dotenv";
 import { resolve } from "node:path";
 import { ensureDemoProductImage, loadDemoProductImages } from "./demo-images.js";
 import { additionalCatalogProducts, additionalLightingProducts } from "./seed-catalog-additions.js";
+import { freshApplianceProducts, freshDecorProducts, replacementProducts } from "./seed-catalog-fresh.js";
 import { seedCommerceDemo } from "./seed-commerce-demo.js";
+
+const retiredDemoSlugs = new Set([
+  "den-tha-hinh-hoc-compact", "den-tha-hinh-hoc-lon", "den-ban-khop-xoay-mini", "den-op-tran-vien-kim-loai-lon",
+  "noi-chien-khong-dau-3l", "noi-chien-khong-dau-7l", "noi-com-dien-ih-1l", "noi-com-dien-ih-2-2l", "am-sieu-toc-1l", "may-xay-sinh-to-1l", "may-loc-khong-khi-15m2", "may-loc-khong-khi-40m2",
+]);
 
 dotenv.config({ path: resolve(process.cwd(), "../../.env") });
 
@@ -15,7 +21,7 @@ const products = [
   { slug: "den-tha-may-tre", name: "Đèn thả mây tre An Nhiên", sku: "AN-NH-01", priceVnd: 1_290_000, category: "den-tha", space: "ban-an", style: "indochine", description: "Đèn thả chao mây đan thủ công, ánh sáng ấm cho bàn ăn và không gian nghỉ ngơi.", lumen: 1800, fixtureType: "pendant", maxHangingLengthMm: 1200, fixtureHeightMm: 350 },
   { slug: "den-ban-go-soi", name: "Đèn bàn gỗ sồi Mộc", sku: "MO-DB-01", priceVnd: 890_000, category: "den-ban", space: "phong-ngu", style: "bac-au", description: "Đèn bàn chân gỗ sồi, thiết kế gọn nhẹ phù hợp bàn đầu giường.", lumen: 500, fixtureType: "table", maxHangingLengthMm: null, fixtureHeightMm: null },
   { slug: "den-op-tran-luna", name: "Đèn ốp trần Luna", sku: "LU-OT-01", priceVnd: 1_650_000, category: "den-op-tran", space: "phong-khach", style: "hien-dai", description: "Đèn ốp trần LED tiết kiệm điện, thiết kế tối giản cho căn hộ hiện đại.", lumen: 2400, fixtureType: "ceiling", maxHangingLengthMm: null, fixtureHeightMm: 90 },
-  ...additionalLightingProducts,
+  ...additionalLightingProducts.filter((item) => !retiredDemoSlugs.has(item.slug)),
 ];
 
 const catalogProducts = [
@@ -49,7 +55,10 @@ const catalogProducts = [
   { slug: "cay-gia-monstera", name: "Cây Monstera giả trang trí", sku: "HD-ARO-002", price: 790_000, category: "aromatherapy-greenery", space: "phong-khach", style: "hien-dai", color: "Xanh lá", tags: ["phong_khach", "decor", "cay_xanh"], attrs: { material: "Nhựa và vải", height_cm: 90 } },
   { slug: "ban-tab-dau-giuong", name: "Bàn tab đầu giường gỗ tự nhiên", sku: "HD-ACC-001", price: 990_000, category: "accent-furniture", space: "phong-ngu", style: "bac-au", color: "Gỗ tự nhiên", tags: ["phong_ngu", "decor", "go_tu_nhien"], attrs: { material: "Gỗ cao su", width_cm: 40, height_cm: 48 } },
   { slug: "ghe-luoi-thu-gian", name: "Ghế lười thư giãn", sku: "HD-ACC-002", price: 1_290_000, category: "accent-furniture", space: "phong-khach", style: "hien-dai", color: "Pastel", tags: ["phong_khach", "decor", "chill"], attrs: { material: "Vải canvas", fill: "Hạt xốp" } },
-  ...additionalCatalogProducts,
+  ...additionalCatalogProducts.filter((item) => !retiredDemoSlugs.has(item.slug)),
+  ...freshApplianceProducts,
+  ...freshDecorProducts,
+  ...replacementProducts,
 ] as const;
 
 async function main() {
@@ -233,7 +242,7 @@ async function main() {
     const sample = extraAttributes.find(([attributeKey]) => attributeKey === key)![1];
     const type = typeof sample === "number" ? "NUMBER" : typeof sample === "boolean" ? "BOOLEAN" : "STRING";
     await prisma.attributeDefinition.upsert({
-      where: { key }, update: { label: key.replaceAll("_", " "), type },
+      where: { key }, update: { type },
       create: { key, label: key.replaceAll("_", " "), type },
     });
   }
@@ -265,6 +274,8 @@ async function main() {
     const style = await prisma.style.findUniqueOrThrow({ where: { slug: item.style } });
     await prisma.productStyle.upsert({ where: { productId_styleId: { productId: product.id, styleId: style.id } }, update: {}, create: { productId: product.id, styleId: style.id } });
   }
+
+  await prisma.product.updateMany({ where: { slug: { in: [...retiredDemoSlugs] } }, data: { status: ProductStatus.ARCHIVED, isActive: false } });
 
   await seedCommerceDemo(prisma);
 }

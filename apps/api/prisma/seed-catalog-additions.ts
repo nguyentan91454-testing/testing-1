@@ -1,5 +1,29 @@
 export const additionalLightingProducts = [
   {
+    slug: "den-tha-hinh-hoc-compact", name: "Đèn thả hình học Compact", sku: "HD-LGT-P03",
+    priceVnd: 990_000, category: "den-tha", space: "ban-an", style: "hien-dai",
+    description: "Đèn thả chao hình học cỡ nhỏ cho góc bàn ăn. Ảnh dùng để tham khảo kiểu dáng.",
+    lumen: 900, fixtureType: "pendant", maxHangingLengthMm: 1000, fixtureHeightMm: 260,
+  },
+  {
+    slug: "den-tha-hinh-hoc-lon", name: "Đèn thả hình học Lớn", sku: "HD-LGT-P04",
+    priceVnd: 1_790_000, category: "den-tha", space: "ban-an", style: "hien-dai",
+    description: "Đèn thả chao hình học cho bàn ăn rộng. Ảnh dùng để tham khảo kiểu dáng.",
+    lumen: 2000, fixtureType: "pendant", maxHangingLengthMm: 1200, fixtureHeightMm: 420,
+  },
+  {
+    slug: "den-ban-khop-xoay-mini", name: "Đèn bàn khớp xoay Mini", sku: "HD-LGT-T03",
+    priceVnd: 390_000, category: "den-ban", space: "phong-lam-viec", style: "industrial",
+    description: "Đèn bàn điều chỉnh hướng sáng cho góc làm việc nhỏ. Ảnh dùng để tham khảo kiểu dáng.",
+    lumen: 400, fixtureType: "table", maxHangingLengthMm: null, fixtureHeightMm: null,
+  },
+  {
+    slug: "den-op-tran-vien-kim-loai-lon", name: "Đèn ốp trần viền kim loại Lớn", sku: "HD-LGT-C03",
+    priceVnd: 1_390_000, category: "den-op-tran", space: "phong-khach", style: "hien-dai",
+    description: "Đèn ốp trần cho không gian sinh hoạt rộng. Ảnh dùng để tham khảo kiểu dáng.",
+    lumen: 2600, fixtureType: "ceiling", maxHangingLengthMm: null, fixtureHeightMm: 120,
+  },
+  {
     slug: "den-tha-hinh-hoc-trang",
     name: "Đèn thả hình học trắng",
     sku: "HD-LGT-P01",
@@ -86,6 +110,54 @@ export const additionalLightingProducts = [
 ] as const;
 
 export const additionalCatalogProducts = [
+  {
+    slug: "noi-chien-khong-dau-3l", name: "Nồi chiên không dầu 3L", sku: "HA-KIT-013",
+    category: "kitchen-appliances", price: 1_190_000, space: "bep", style: "hien-dai", color: "Đen/Xám",
+    description: "Nồi chiên dung tích 3 lít cho nhu cầu nấu lượng nhỏ. Ảnh dùng để tham khảo kiểu dáng.",
+    tags: ["bep", "nau_an", "can_ho_nho"], attrs: { power_w: 1200, capacity_l: 3 },
+  },
+  {
+    slug: "noi-chien-khong-dau-7l", name: "Nồi chiên không dầu 7L", sku: "HA-KIT-014",
+    category: "kitchen-appliances", price: 2_490_000, space: "bep", style: "hien-dai", color: "Đen/Xám",
+    description: "Nồi chiên dung tích 7 lít cho bữa ăn gia đình. Ảnh dùng để tham khảo kiểu dáng.",
+    tags: ["bep", "nau_an", "gia_dinh"], attrs: { power_w: 1800, capacity_l: 7 },
+  },
+  {
+    slug: "noi-com-dien-ih-1l", name: "Nồi cơm điện cao tần IH 1L", sku: "HA-KIT-015",
+    category: "kitchen-appliances", price: 1_890_000, space: "bep", style: "hien-dai", color: "Trắng/Kem",
+    description: "Nồi cơm cao tần dung tích 1 lít cho gia đình nhỏ. Ảnh dùng để tham khảo kiểu dáng.",
+    tags: ["bep", "nau_an", "can_ho_nho"], attrs: { power_w: 900, capacity_l: 1 },
+  },
+  {
+    slug: "noi-com-dien-ih-2-2l", name: "Nồi cơm điện cao tần IH 2.2L", sku: "HA-KIT-016",
+    category: "kitchen-appliances", price: 2_990_000, space: "bep", style: "hien-dai", color: "Trắng/Kem",
+    description: "Nồi cơm cao tần dung tích 2,2 lít cho bữa ăn đông người. Ảnh dùng để tham khảo kiểu dáng.",
+    tags: ["bep", "nau_an", "gia_dinh"], attrs: { power_w: 1400, capacity_l: 2.2 },
+  },
+  {
+    slug: "am-sieu-toc-1l", name: "Ấm siêu tốc 1L", sku: "HA-KIT-017",
+    category: "kitchen-appliances", price: 490_000, space: "bep", style: "bac-au", color: "Trắng/Kem",
+    description: "Ấm điện dung tích 1 lít phù hợp góc bếp nhỏ. Ảnh dùng để tham khảo kiểu dáng.",
+    tags: ["bep", "do_uong", "can_ho_nho"], attrs: { power_w: 1000, capacity_l: 1 },
+  },
+  {
+    slug: "may-xay-sinh-to-1l", name: "Máy xay sinh tố 1L", sku: "HA-KIT-018",
+    category: "kitchen-appliances", price: 790_000, space: "bep", style: "hien-dai", color: "Trắng/Kem",
+    description: "Máy xay sinh tố cối 1 lít cho lượng đồ uống nhỏ. Ảnh dùng để tham khảo kiểu dáng.",
+    tags: ["bep", "do_uong", "can_ho_nho"], attrs: { power_w: 500, capacity_l: 1 },
+  },
+  {
+    slug: "may-loc-khong-khi-15m2", name: "Máy lọc không khí cho phòng 15m²", sku: "HA-AIR-009",
+    category: "air-care", price: 1_990_000, space: "phong-ngu", style: "hien-dai", color: "Trắng/Kem",
+    description: "Máy lọc không khí cho phòng diện tích đến 15 m². Ảnh dùng để tham khảo kiểu dáng.",
+    tags: ["phong_ngu", "song_khoe", "khong_khi"], attrs: { power_w: 25, coverage_m2: 15 },
+  },
+  {
+    slug: "may-loc-khong-khi-40m2", name: "Máy lọc không khí cho phòng 40m²", sku: "HA-AIR-010",
+    category: "air-care", price: 3_990_000, space: "phong-khach", style: "hien-dai", color: "Trắng/Kem",
+    description: "Máy lọc không khí cho phòng diện tích đến 40 m². Ảnh dùng để tham khảo kiểu dáng.",
+    tags: ["phong_khach", "song_khoe", "khong_khi"], attrs: { power_w: 50, coverage_m2: 40 },
+  },
   {
     slug: "may-nuong-banh-mi-hai-khe",
     name: "Máy nướng bánh mì hai khe",

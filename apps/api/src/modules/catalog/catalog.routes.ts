@@ -14,6 +14,9 @@ const querySchema = z.object({
   maxPrice: z.coerce.number().int().min(0).optional(),
   minLumens: z.coerce.number().int().min(0).optional(),
   maxLumens: z.coerce.number().int().min(0).optional(),
+  maxPower: z.coerce.number().min(0).optional(),
+  minCapacity: z.coerce.number().min(0).optional(),
+  minCoverage: z.coerce.number().min(0).optional(),
   socket: z.string().trim().max(80).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(20),
@@ -68,6 +71,23 @@ catalogRouter.get("/", async (request, response, next) => {
           AND lower(pa.value #>> '{}') = lower(${query.socket})
       )`);
       const matches = await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`SELECT p.id FROM products p WHERE p.status = 'ACTIVE' AND p.is_active = TRUE AND ${Prisma.join(conditions, " AND ")}`);
+      filters.push({ id: { in: matches.map(({ id }) => id) } });
+    }
+    const applianceFilters = [
+      { key: "power_w", value: query.maxPower, comparison: "max" },
+      { key: "capacity_l", value: query.minCapacity, comparison: "min" },
+      { key: "coverage_m2", value: query.minCoverage, comparison: "min" },
+    ] as const;
+    for (const filter of applianceFilters) {
+      if (filter.value === undefined) continue;
+      const matches = await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+        SELECT pa.product_id AS id FROM product_attributes pa
+        JOIN attribute_definitions ad ON ad.id = pa.attribute_id
+        WHERE ad.key = ${filter.key}
+          AND CASE WHEN (pa.value #>> '{}') ~ '^[0-9]+(\\.[0-9]+)?$'
+            THEN (pa.value #>> '{}')::numeric ${filter.comparison === "max" ? Prisma.sql`<=` : Prisma.sql`>=`} ${filter.value}
+            ELSE FALSE END
+      `);
       filters.push({ id: { in: matches.map(({ id }) => id) } });
     }
 

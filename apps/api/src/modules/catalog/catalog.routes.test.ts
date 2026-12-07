@@ -1,0 +1,62 @@
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import express from "express";
+import type { AddressInfo } from "node:net";
+import { errorHandler } from "../../http/errors.js";
+
+const { prismaMock } = vi.hoisted(() => ({
+  prismaMock: {
+    $queryRaw: vi.fn(),
+    $transaction: vi.fn(),
+    product: { findMany: vi.fn(), count: vi.fn() },
+  },
+}));
+vi.mock("../../lib/prisma.js", () => ({ prisma: prismaMock }));
+
+const { catalogRouter } = await import("./catalog.routes.js");
+const app = express();
+app.use("/products", catalogRouter);
+app.use(errorHandler);
+let server: ReturnType<typeof app.listen>;
+let baseUrl: string;
+
+beforeAll(async () => {
+  server = app.listen(0);
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+  baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+afterAll(async () => {
+  await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+});
+beforeEach(() => {
+  vi.clearAllMocks();
+  prismaMock.$queryRaw.mockResolvedValue([{ id: "matching-product" }]);
+  prismaMock.product.findMany.mockResolvedValue([]);
+  prismaMock.product.count.mockResolvedValue(0);
+  prismaMock.$transaction.mockResolvedValue([[], 0]);
+});
+
+it("applies appliance filters together with the category", async () => {
+  const response = await fetch(`${baseUrl}/products?category=home-appliances&maxPower=1500&minCapacity=1.5&minCoverage=20`);
+  expect(response.status).toBe(200);
+  expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(3);
+  const statements = prismaMock.$queryRaw.mock.calls.map(([statement]) => statement);
+  expect(statements.map((statement) => statement.values)).toEqual([
+    ["power_w", 1500], ["capacity_l", 1.5], ["coverage_m2", 20],
+  ]);
+  expect(statements[0].sql).toContain("<=");
+  expect(statements[1].sql).toContain(">=");
+  expect(prismaMock.product.findMany).toHaveBeenCalledWith(expect.objectContaining({
+    where: { AND: expect.arrayContaining([
+      { id: { in: ["matching-product"] } },
+      { categories: { some: { category: { OR: [
+        { slug: "home-appliances" }, { parent: { slug: "home-appliances" } },
+      ] } } } },
+    ]) },
+  }));
+});
+
+it("rejects negative appliance filter values", async () => {
+  const response = await fetch(`${baseUrl}/products?minCapacity=-1`);
+  expect(response.status).toBe(400);
+  expect(prismaMock.$queryRaw).not.toHaveBeenCalled();
+});
