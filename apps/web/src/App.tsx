@@ -8,6 +8,7 @@ const HomePage = lazy(() => import("./pages/HomePage").then((module) => ({ defau
 const ProductsPage = lazy(() => import("./pages/ProductsPage").then((module) => ({ default: module.ProductsPage })));
 const ProductPage = lazy(() => import("./pages/ProductPage").then((module) => ({ default: module.ProductPage })));
 const CartPage = lazy(() => import("./pages/CartPage").then((module) => ({ default: module.CartPage })));
+const FavoritesPage = lazy(() => import("./pages/FavoritesPage").then((module) => ({ default: module.FavoritesPage })));
 const CheckoutPage = lazy(() => import("./pages/CheckoutPage").then((module) => ({ default: module.CheckoutPage })));
 const PrivacyPage = lazy(() => import("./pages/PrivacyPage").then((module) => ({ default: module.PrivacyPage })));
 const TrackOrderPage = lazy(() => import("./pages/TrackOrderPage").then((module) => ({ default: module.TrackOrderPage })));
@@ -62,5 +63,36 @@ function HashScrollManager() {
 }
 
 export default function App() {
-  return <GlobalErrorBoundary><HashScrollManager/><Suspense fallback={<RouteLoading/>}><Routes><Route path="/admin/login" element={<AdminPage loginOnly/>}/><Route path="/admin/*" element={<AdminPage/>}/><Route path="/login" element={<CustomerAuthPage mode="login"/>}/><Route path="/register" element={<CustomerAuthPage mode="register"/>}/><Route element={<StorefrontLayout/>}><Route index element={<HomePage/>}/><Route path="products" element={<ProductsPage/>}/><Route path="products/:slug" element={<ProductPage/>}/><Route path="cart" element={<CartPage/>}/><Route path="checkout" element={<CheckoutPage/>}/><Route path="account" element={<CustomerAccountPage/>}/><Route path="account/orders" element={<CustomerOrdersPage/>}/><Route path="account/addresses" element={<CustomerAddressesPage/>}/><Route path="account/edit" element={<CustomerProfileEditPage/>}/><Route path="orders/track" element={<TrackOrderPage/>}/><Route path="chinh-sach-quyen-rieng-tu" element={<PrivacyPage/>}/><Route path="chinh-sach-bao-hanh" element={<InformationPage kind="warranty"/>}/><Route path="chinh-sach-van-chuyen-cod" element={<InformationPage kind="shipping"/>}/><Route path="ghi-cong-hinh-anh" element={<InformationPage kind="credits"/>}/><Route path="gioi-thieu-do-an" element={<InformationPage kind="about"/>}/><Route path="*" element={<NotFoundPage/>}/></Route></Routes></Suspense></GlobalErrorBoundary>;
+  return (
+    <GlobalErrorBoundary>
+      <HashScrollManager />
+      <Suspense fallback={<RouteLoading />}>
+        <Routes>
+          <Route path="/admin/login" element={<AdminPage loginOnly />} />
+          <Route path="/admin/*" element={<AdminPage />} />
+          <Route path="/login" element={<CustomerAuthPage mode="login" />} />
+          <Route path="/register" element={<CustomerAuthPage mode="register" />} />
+          <Route element={<StorefrontLayout />}>
+            <Route index element={<HomePage />} />
+            <Route path="products" element={<ProductsPage />} />
+            <Route path="products/:slug" element={<ProductPage />} />
+            <Route path="favorites" element={<FavoritesPage />} />
+            <Route path="cart" element={<CartPage />} />
+            <Route path="checkout" element={<CheckoutPage />} />
+            <Route path="account" element={<CustomerAccountPage />} />
+            <Route path="account/orders" element={<CustomerOrdersPage />} />
+            <Route path="account/addresses" element={<CustomerAddressesPage />} />
+            <Route path="account/edit" element={<CustomerProfileEditPage />} />
+            <Route path="orders/track" element={<TrackOrderPage />} />
+            <Route path="chinh-sach-quyen-rieng-tu" element={<PrivacyPage />} />
+            <Route path="chinh-sach-bao-hanh" element={<InformationPage kind="warranty" />} />
+            <Route path="chinh-sach-van-chuyen-cod" element={<InformationPage kind="shipping" />} />
+            <Route path="ghi-cong-hinh-anh" element={<InformationPage kind="credits" />} />
+            <Route path="gioi-thieu-do-an" element={<InformationPage kind="about" />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Route>
+        </Routes>
+      </Suspense>
+    </GlobalErrorBoundary>
+  );
 }

@@ -43,6 +43,23 @@ export type CustomerOrder = {
   note?: string | null;
   events?: Array<{ type: string; fromStatus: string | null; toStatus: string | null; createdAt: string }>;
 };
+export type CustomerOrderDetail = Omit<CustomerOrder, "items"> & {
+  items: Array<CustomerOrder["items"][number] & { id: string; review: { rating: number } | null }>;
+};
+export type ProductReview = {
+  id: string;
+  reviewerName: string;
+  rating: number;
+  comment: string;
+  createdAt: string;
+};
+export type ProductReviews = {
+  reviews: ProductReview[];
+  samples: ProductReview[];
+  averageRating: number | null;
+  total: number;
+  totalPages: number;
+};
 export type ProfileUpdate = Partial<Pick<Customer, "name" | "phone" | "province" | "ward" | "addressDetail">>;
 export type FirebaseLoginResult = Customer & { isNewAccount: boolean };
 export interface RegistrationResult { verificationRequired: true; emailSent: boolean; email: string }
@@ -85,7 +102,11 @@ export const api = {
   products: (search: URLSearchParams) => request<Product[]>(`/products?${search.toString()}`),
   catalog: (search: URLSearchParams) => requestWithMeta<Product[]>(`/products?${search.toString()}`),
   product: (slug: string) => request<Product>(`/products/${encodeURIComponent(slug)}`),
+  productReviews: (slug: string, page: number) => request<ProductReviews>(`/products/${encodeURIComponent(slug)}/reviews?page=${page}`),
   categories: () => request<TaxonomyItem[]>("/categories"),
+  productsByIds: (productIds: string[], signal?: AbortSignal) => request<Product[]>("/products/lookup", {
+    method: "POST", body: JSON.stringify({ productIds }), signal,
+  }),
   spaces: () => request<TaxonomyItem[]>("/spaces"),
   styles: () => request<TaxonomyItem[]>("/styles"),
   cart: () => request<Cart>("/cart"),
@@ -103,9 +124,22 @@ export const api = {
   applyCoupon: (code: string) => request<Cart>("/cart/coupon", { method: "POST", body: JSON.stringify({ code }) }),
   removeCoupon: () => request<Cart>("/cart/coupon", { method: "DELETE" }),
   customer: () => request<Customer>("/auth/me"),
+  favorites: (customerId: string, signal?: AbortSignal) => request<string[]>("/auth/favorites", {
+    headers: { "x-favorites-customer": customerId }, signal,
+  }),
+  saveFavorites: (customerId: string, productIds: string[], signal?: AbortSignal) => request<string[]>("/auth/favorites", {
+    method: "POST", headers: { "x-favorites-customer": customerId }, body: JSON.stringify({ productIds }), signal,
+  }),
+  removeFavorite: (customerId: string, productId: string) => request<void>("/auth/favorites/" + encodeURIComponent(productId), {
+    method: "DELETE", headers: { "x-favorites-customer": customerId },
+  }),
   addresses: () => request<CustomerAddress[]>("/auth/addresses"),
   customerOrders: (status = "ALL", page = 1) => requestWithMeta<CustomerOrder[]>("/orders/mine?status=" + encodeURIComponent(status) + "&page=" + page + "&limit=10"),
-  customerOrder: (id: string) => request<CustomerOrder>("/orders/mine/" + encodeURIComponent(id)),
+  customerOrder: (id: string) => request<CustomerOrderDetail>("/orders/mine/" + encodeURIComponent(id)),
+  submitOrderReview: (orderId: string, itemId: string, input: { rating: number; comment: string }) =>
+    request<{ id: string; rating: number }>(`/orders/mine/${encodeURIComponent(orderId)}/items/${encodeURIComponent(itemId)}/review`, {
+      method: "POST", body: JSON.stringify(input),
+    }),
   createAddress: (input: Omit<CustomerAddress, "id" | "createdAt" | "updatedAt">) => request<CustomerAddress>("/auth/addresses", { method: "POST", body: JSON.stringify(input) }),
   updateAddress: (id: string, input: Partial<Omit<CustomerAddress, "id" | "createdAt" | "updatedAt">>) => request<CustomerAddress>(`/auth/addresses/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
   setDefaultAddress: (id: string) => request<CustomerAddress>(`/auth/addresses/${id}/default`, { method: "POST" }),

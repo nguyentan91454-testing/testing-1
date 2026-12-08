@@ -22,11 +22,15 @@ export async function transitionOrderStatus(input: {
     const requiresRefund = restoresStock && order.paidVnd > 0;
     const pendingPayment = ["DEPOSIT_PENDING", "COD_PENDING"].includes(order.paymentStatus);
     const changed = await tx.order.updateMany({
-      where: { id: input.orderId, orderStatus: order.orderStatus as DbOrderStatus },
+      where: {
+        id: input.orderId,
+        orderStatus: order.orderStatus as DbOrderStatus,
+        ...(input.nextStatus === "DELIVERED" ? { deliveredAt: order.deliveredAt } : {}),
+      },
       data: {
         orderStatus: input.nextStatus,
         ...(pendingPayment && restoresStock ? { paymentStatus: "EXPIRED" as const } : {}),
-        ...(input.nextStatus === "DELIVERED" ? { deliveredAt: new Date() } : {}),
+        ...(input.nextStatus === "DELIVERED" ? { deliveredAt: order.deliveredAt ?? new Date() } : {}),
       },
     });
     if (changed.count !== 1) throw new Error("Order changed concurrently; reload and retry");
@@ -58,7 +62,10 @@ export async function transitionOrderStatus(input: {
         },
       },
     });
-    const emailType = input.nextStatus === "SHIPPED" ? "ORDER_SHIPPED" : input.nextStatus === "CANCELLED" ? "ORDER_CANCELLED" : null;
+    const emailType = input.nextStatus === "SHIPPED" ? "ORDER_SHIPPED"
+      : input.nextStatus === "CANCELLED" ? "ORDER_CANCELLED"
+      : input.nextStatus === "DELIVERED" && !order.deliveredAt ? "ORDER_DELIVERED"
+      : null;
     const emailLogId = emailType ? await recordOrderEmail(tx, order.id, emailType, order.email) : null;
     return { order: await tx.order.findUniqueOrThrow({ where: { id: input.orderId } }), emailLogId };
   });

@@ -94,6 +94,7 @@ model User {
   orders      Order[]
   carts       Cart[]
   addresses   CustomerAddress[]
+  favorites   CustomerFavorite[]
   sessions    CustomerSession[]
   redemptions CouponRedemption[]
   chatSessions ChatSession[]
@@ -205,12 +206,14 @@ model Product {
   variants       Variant[]
   images         ProductImage[]
   sceneProducts  SceneProduct[]
+  favoritedBy    CustomerFavorite[]
   categories     ProductCategory[]
   spaces         ProductSpace[]
   styles         ProductStyle[]
   collections    ProductCollection[]
   attributes     ProductAttribute[]
   bundleItems    BundleItem[]
+  reviews        ProductReview[]
   embedding      ProductEmbedding?
   similarities   ItemSimilarity[] @relation("SimilaritySourceProduct")
   similarTo      ItemSimilarity[] @relation("SimilarityTargetProduct")
@@ -223,6 +226,18 @@ model Product {
   @@index([status, minPriceVnd])
   @@index([name])
   @@map("products")
+}
+
+model CustomerFavorite {
+  userId    String   @map("user_id") @db.Uuid
+  productId String   @map("product_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@id([userId, productId])
+  @@index([productId])
+  @@map("customer_favorites")
 }
 
 model Variant {
@@ -599,9 +614,26 @@ model OrderItem {
   order          Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
   variant        Variant  @relation(fields: [variantId], references: [id], onDelete: Restrict)
   bundle         Bundle?  @relation(fields: [bundleId], references: [id], onDelete: SetNull)
+  review         ProductReview?
 
   @@index([orderId])
   @@map("order_items")
+}
+
+model ProductReview {
+  id           String    @id @default(uuid()) @db.Uuid
+  orderItemId  String?   @unique @map("order_item_id") @db.Uuid
+  productId    String    @map("product_id") @db.Uuid
+  reviewerName String    @map("reviewer_name")
+  rating       Int
+  comment      String    @db.Text
+  isSample     Boolean   @default(false) @map("is_sample")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  orderItem    OrderItem? @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  product      Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId, isSample, createdAt, id])
+  @@map("order_item_reviews")
 }
 
 model OrderNote {

@@ -128,15 +128,9 @@ ghnWebhookRouter.post("/order-status", async (request, response, next) => {
                 ? update.orderStatus
                 : undefined;
 
-      const orderStatusChanged = orderStatus !== undefined && shipment.order.orderStatus !== orderStatus;
+      let changedOrderStatus = orderStatus !== shipment.order.orderStatus ? orderStatus : undefined;
       const shipmentChanged = shipment.status !== update.shipmentStatus;
-      if (!orderStatusChanged && !shipmentChanged) return { found: true as const, changed: false, emailLogId: null };
-
-      const nextOrderData = orderStatus === "DELIVERED"
-        ? { orderStatus, deliveredAt: shipment.order.deliveredAt ?? new Date() }
-        : orderStatus === undefined
-          ? {}
-          : { orderStatus };
+      if (!changedOrderStatus && !shipmentChanged) return { found: true as const, changed: false, emailLogId: null };
 
       const sanitizedPayload = {
         ...previousPayload,
@@ -148,22 +142,33 @@ ghnWebhookRouter.post("/order-status", async (request, response, next) => {
         },
       };
       await tx.shipment.update({ where: { id: shipment.id }, data: { status: update.shipmentStatus, rawPayload: sanitizedPayload } });
-      if (orderStatusChanged) await tx.order.update({ where: { id: shipment.orderId }, data: nextOrderData });
+      if (changedOrderStatus === "DELIVERED") {
+        const changed = await tx.order.updateMany({
+          where: { id: shipment.orderId, orderStatus: shipment.order.orderStatus, deliveredAt: shipment.order.deliveredAt },
+          data: { orderStatus: changedOrderStatus, deliveredAt: shipment.order.deliveredAt ?? (Number.isFinite(eventTime) ? new Date(eventTime) : new Date()) },
+        });
+        if (changed.count !== 1) changedOrderStatus = undefined;
+      } else if (changedOrderStatus) {
+        await tx.order.update({ where: { id: shipment.orderId }, data: { orderStatus: changedOrderStatus } });
+      }
+      if (!changedOrderStatus && !shipmentChanged) return { found: true as const, changed: false, emailLogId: null };
       await tx.orderEvent.create({
         data: {
           orderId: shipment.orderId,
           type: "GHN_STATUS_UPDATED",
-          ...(orderStatusChanged ? { fromStatus: shipment.order.orderStatus, toStatus: orderStatus } : {}),
+          ...(changedOrderStatus ? { fromStatus: shipment.order.orderStatus, toStatus: changedOrderStatus } : {}),
           actor: "ghn:webhook",
           payload: { shopId: input.ShopID, orderCode: input.OrderCode, ghnStatus: input.Status, ...(input.Time ? { time: input.Time } : {}), mappedShipmentStatus: update.shipmentStatus },
         },
       });
 
-      let emailLogId: string | null = null;
-      if (orderStatusChanged && (orderStatus === "SHIPPED" || orderStatus === "CANCELLED")) {
-        const emailType = orderStatus === "CANCELLED" ? "ORDER_CANCELLED" : "ORDER_SHIPPED";
-        emailLogId = await recordOrderEmail(tx, shipment.orderId, emailType, shipment.order.email);
-      }
+      const emailType = changedOrderStatus === "SHIPPED" ? "ORDER_SHIPPED"
+        : changedOrderStatus === "CANCELLED" ? "ORDER_CANCELLED"
+        : changedOrderStatus === "DELIVERED" && !shipment.order.deliveredAt ? "ORDER_DELIVERED"
+        : null;
+      const emailLogId = emailType
+        ? await recordOrderEmail(tx, shipment.orderId, emailType, shipment.order.email)
+        : null;
       return { found: true as const, changed: true, emailLogId };
     });
 

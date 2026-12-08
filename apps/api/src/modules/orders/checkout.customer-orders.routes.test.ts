@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import express from "express";
+import { Prisma } from "@prisma/client";
 import type { AddressInfo } from "node:net";
 import { errorHandler } from "../../http/errors.js";
 
@@ -7,6 +8,8 @@ const { prismaMock, emailMock } = vi.hoisted(() => ({
   prismaMock: {
     $transaction: vi.fn(),
     order: { findMany: vi.fn(), count: vi.fn(), findFirst: vi.fn() },
+    orderItem: { findFirst: vi.fn() },
+    productReview: { create: vi.fn() },
   },
   emailMock: { recordOrderEmail: vi.fn(), notifyEmailWorker: vi.fn() },
 }));
@@ -52,6 +55,24 @@ const order = {
   shipment: { provider: "GHN", trackingCode: "LADTEST", status: "CREATED" },
 };
 
+
+const itemId = "00000000-0000-4000-8000-000000000002";
+const reviewItem = {
+  id: itemId,
+  variant: { productId: "product-1" },
+  order: { orderStatus: "DELIVERED", customerName: "Nguyễn An", isDemo: false, code: order.code },
+};
+
+function submitReview(signedIn = true) {
+  const headers = new Headers({ "content-type": "application/json" });
+  if (signedIn) headers.set("x-test-customer", "yes");
+  return fetch(`${baseUrl}/orders/mine/${orderId}/items/${itemId}/review`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ rating: 5, comment: " Rất phù hợp " }),
+  });
+}
+
 beforeAll(async () => {
   server = app.listen(0);
   await new Promise<void>((resolve) => server.once("listening", resolve));
@@ -63,7 +84,9 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
-  prismaMock.$transaction.mockReset().mockImplementation(async (queries: Promise<unknown>[]) => Promise.all(queries));
+  prismaMock.$transaction.mockReset().mockImplementation(async (queries) => typeof queries === "function" ? queries(prismaMock) : Promise.all(queries));
+  prismaMock.orderItem.findFirst.mockReset().mockResolvedValue(reviewItem);
+  prismaMock.productReview.create.mockReset().mockResolvedValue({ id: "review-1", rating: 5 });
   prismaMock.order.findMany.mockReset().mockResolvedValue([order]);
   prismaMock.order.count.mockReset().mockResolvedValue(1);
   prismaMock.order.findFirst.mockReset().mockResolvedValue({ ...order, province: "Hồ Chí Minh", district: "Quận 1", ward: "Phường Bến Nghé", addressDetail: "1 Đường Test", shippingFeeGrossVnd: 30_000, shippingFeeCustomerVnd: 0, discountVnd: 0, note: null, events: [] });
@@ -72,6 +95,48 @@ beforeEach(() => {
 });
 
 describe("customer order management routes", () => {
+  it("requires sign-in to submit a review", async () => {
+    const response = await submitReview(false);
+    expect(response.status).toBe(401);
+    expect(prismaMock.orderItem.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("checks that the item belongs to the customer's order before accepting a review", async () => {
+    prismaMock.orderItem.findFirst.mockResolvedValue(null);
+    const response = await submitReview();
+    expect(response.status).toBe(404);
+    expect(prismaMock.orderItem.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: itemId, orderId, order: { userId: "customer-1" } },
+    }));
+    expect(prismaMock.productReview.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects reviews for an order that is still in transit", async () => {
+    prismaMock.orderItem.findFirst.mockResolvedValue({ ...reviewItem, order: { ...reviewItem.order, orderStatus: "SHIPPED" } });
+    const response = await submitReview();
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "ORDER_NOT_DELIVERED" });
+    expect(prismaMock.productReview.create).not.toHaveBeenCalled();
+  });
+
+  it("creates a review using the product and author from the delivered order", async () => {
+    const response = await submitReview();
+    expect(response.status).toBe(201);
+    expect(prismaMock.productReview.create).toHaveBeenCalledWith({
+      data: { orderItemId: itemId, productId: "product-1", reviewerName: "N. An", rating: 5, comment: "Rất phù hợp", isSample: false },
+      select: { id: true, rating: true },
+    });
+  });
+
+  it("returns a conflict if the item was already reviewed", async () => {
+    prismaMock.productReview.create.mockRejectedValue(new Prisma.PrismaClientKnownRequestError("Duplicate review", {
+      code: "P2002", clientVersion: "test",
+    }));
+    const response = await submitReview();
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "REVIEW_ALREADY_EXISTS" });
+  });
+
   it("requires an authenticated customer for the order list", async () => {
     const response = await fetch(baseUrl + "/orders/mine");
     expect(response.status).toBe(401);

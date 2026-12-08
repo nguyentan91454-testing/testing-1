@@ -1,4 +1,4 @@
-export type OrderEmailType = "ORDER_CONFIRMATION" | "PAYMENT_RECEIVED" | "ORDER_SHIPPED" | "ORDER_CANCELLED";
+export type OrderEmailType = "ORDER_CONFIRMATION" | "PAYMENT_RECEIVED" | "ORDER_SHIPPED" | "ORDER_DELIVERED" | "ORDER_CANCELLED";
 
 export interface EmailOrder {
   code: string;
@@ -13,6 +13,7 @@ export interface EmailOrder {
   codAmountVnd: number;
   orderStatus: string;
   paymentStatus: string;
+  deliveredAt?: Date | null;
   trackingUrl?: string | null;
   items: Array<{
     productName: string;
@@ -37,6 +38,7 @@ export function renderVerificationEmail(input: { name: string; verificationUrl: 
 }
 
 const money = (value: number) => `${new Intl.NumberFormat("vi-VN").format(value)} đ`;
+const deliveryDateFormat = new Intl.DateTimeFormat("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Asia/Ho_Chi_Minh" });
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
 
 function layout(title: string, bodyText: string, bodyHtml: string): RenderedEmail {
@@ -59,6 +61,11 @@ function renderOrderSummaryEmail(type: Exclude<OrderEmailType, "PAYMENT_RECEIVED
       heading: "Đơn hàng đang được giao",
       message: "đơn hàng của bạn đã được bàn giao cho đơn vị vận chuyển.",
     },
+    ORDER_DELIVERED: {
+      subject: `Đã giao hàng / Delivered · ${order.code}`,
+      heading: "Đã giao hàng / Delivered",
+      message: "đơn hàng của bạn đã được giao thành công.",
+    },
     ORDER_CANCELLED: {
       subject: `Đơn ${order.code} đã được hủy`,
       heading: "Đơn hàng đã được hủy",
@@ -68,13 +75,16 @@ function renderOrderSummaryEmail(type: Exclude<OrderEmailType, "PAYMENT_RECEIVED
   const { subject, heading, message } = messages[type];
   const greeting = `Chào ${order.customerName}, ${message}`;
   const cancelled = type === "ORDER_CANCELLED";
+  const delivered = type === "ORDER_DELIVERED";
+  const deliveryDate = delivered && order.deliveredAt ? deliveryDateFormat.format(order.deliveredAt) : null;
   const trackingCode = type === "ORDER_SHIPPED" ? order.shipment?.trackingCode : null;
-  const linkLabel = cancelled ? "Xem chi tiết đơn hàng" : "Theo dõi đơn hàng";
+  const linkLabel = delivered ? "Xem đơn hàng / View order" : cancelled ? "Xem chi tiết đơn hàng" : "Theo dõi đơn hàng";
+  const textLinkLabel = delivered ? linkLabel : cancelled ? "Xem chi tiết đơn" : "Theo dõi đơn";
   const totalLabel = cancelled ? "Tổng đơn trước khi hủy" : "Tổng đơn hàng";
   const supportMessage = order.paidVnd > 0
     ? "Vui lòng liên hệ Konyappi Shop để được hỗ trợ về khoản đã thanh toán."
     : "Nếu bạn cần hỗ trợ, vui lòng liên hệ Konyappi Shop.";
-  const pendingAdvanceVnd = !cancelled && order.paymentStatus === "DEPOSIT_PENDING"
+  const pendingAdvanceVnd = !cancelled && !delivered && order.paymentStatus === "DEPOSIT_PENDING"
     ? Math.max(0, order.depositRequiredVnd - order.paidVnd)
     : 0;
   const totals: Array<[string, string]> = [
@@ -82,9 +92,10 @@ function renderOrderSummaryEmail(type: Exclude<OrderEmailType, "PAYMENT_RECEIVED
     ["Phí giao hàng", order.shippingFeeCustomerVnd === 0 ? "Miễn phí" : money(order.shippingFeeCustomerVnd)],
   ];
   if (order.discountVnd > 0) totals.push(["Giảm giá", `−${money(order.discountVnd)}`]);
-  totals.push([totalLabel, money(order.totalVnd)], ["Đã thanh toán", money(order.paidVnd)]);
+  totals.push([totalLabel, money(order.totalVnd)]);
+  if (!delivered) totals.push(["Đã thanh toán", money(order.paidVnd)]);
   if (pendingAdvanceVnd > 0) totals.push(["Cần thanh toán trước", money(pendingAdvanceVnd)]);
-  if (!cancelled) totals.push(["Thu khi giao hàng", money(order.codAmountVnd)]);
+  if (!cancelled && !delivered) totals.push(["Thu khi giao hàng", money(order.codAmountVnd)]);
 
   const items = order.items.map((item) => {
     const productName = escapeHtml(item.productName);
@@ -130,8 +141,9 @@ function renderOrderSummaryEmail(type: Exclude<OrderEmailType, "PAYMENT_RECEIVED
       "",
       greeting,
       `Mã đơn hàng: ${order.code}`,
+      ...(deliveryDate ? [`Ngày giao / Delivery date: ${deliveryDate}`] : []),
       ...(trackingCode ? [`Mã vận đơn: ${trackingCode}`] : []),
-      ...(order.trackingUrl ? [`${cancelled ? "Xem chi tiết đơn" : "Theo dõi đơn"}: ${order.trackingUrl}`] : []),
+      ...(order.trackingUrl ? [`${textLinkLabel}: ${order.trackingUrl}`] : []),
       "",
       "Sản phẩm đã đặt",
       ...order.items.map((item) => {
@@ -168,6 +180,7 @@ function renderOrderSummaryEmail(type: Exclude<OrderEmailType, "PAYMENT_RECEIVED
         <tr><td bgcolor="#fafbf9" style="padding:16px 20px;border-bottom:1px solid #dce2dc">
           <p style="margin:0 0 4px;color:#59645d;font-size:13px">Mã đơn hàng</p>
           <strong style="color:#214431;font-size:17px;overflow-wrap:anywhere">${escapeHtml(order.code)}</strong>
+          ${deliveryDate ? `<p style="margin:12px 0 4px;color:#59645d;font-size:13px">Ngày giao / Delivery date</p><strong style="color:#214431;font-size:15px">${deliveryDate}</strong>` : ""}
           ${trackingCode ? `<p style="margin:12px 0 4px;color:#59645d;font-size:13px">Mã vận đơn</p><strong style="color:#214431;font-size:15px;overflow-wrap:anywhere">${escapeHtml(trackingCode)}</strong>` : ""}
           ${trackingLink}
         </td></tr>

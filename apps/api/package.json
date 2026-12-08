@@ -13,7 +13,8 @@
     "db:generate": "dotenv -e ../../.env -- prisma generate",
     "db:migrate": "dotenv -e ../../.env -- prisma migrate dev",
     "db:deploy": "dotenv -e ../../.env -- prisma migrate deploy",
-    "db:seed": "tsx prisma/seed.ts"
+    "db:seed": "tsx prisma/seed.ts",
+    "db:seed:reviews": "tsx prisma/seed-product-reviews.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1173.0",

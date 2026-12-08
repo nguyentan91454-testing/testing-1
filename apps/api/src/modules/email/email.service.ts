@@ -12,7 +12,7 @@ import { orderEmailImages, type InlineEmailImage } from "./email.order-images.js
 import { createOrderTrackingToken, matchesOrderTrackingToken } from "../orders/mock-payment.js";
 
 const queueName = "send-order-emails";
-const emailTypeSchema = z.enum(["ORDER_CONFIRMATION", "PAYMENT_RECEIVED", "ORDER_SHIPPED", "ORDER_CANCELLED"]);
+const emailTypeSchema = z.enum(["ORDER_CONFIRMATION", "PAYMENT_RECEIVED", "ORDER_SHIPPED", "ORDER_DELIVERED", "ORDER_CANCELLED"]);
 type EmailJobData = { logId?: string; sweep?: boolean };
 type EmailDb = Prisma.TransactionClient | PrismaClient;
 let boss: PgBoss | null = null;
@@ -132,9 +132,10 @@ async function deliverEmail(logId: string): Promise<void> {
   await prisma.emailLog.update({ where: { id: logId }, data: { status: "SENDING", error: null } });
   try {
     const tracking = createOrderTrackingToken(log.order.id, log.order.createdAt);
+    const orderUrl = `${env.APP_BASE_URL.replace(/\/$/, "")}/orders/track?code=${encodeURIComponent(log.order.code)}`;
     const trackingUrl = matchesOrderTrackingToken(tracking.token, log.order.trackingTokenHash)
-      ? `${env.APP_BASE_URL.replace(/\/$/, "")}/orders/track?code=${encodeURIComponent(log.order.code)}#token=${encodeURIComponent(tracking.token)}`
-      : null;
+      ? `${orderUrl}#token=${encodeURIComponent(tracking.token)}`
+      : type === "ORDER_DELIVERED" ? orderUrl : null;
     const items = log.order.items;
     const imageUrls = new Map<string, string>();
     if (type !== "PAYMENT_RECEIVED") {

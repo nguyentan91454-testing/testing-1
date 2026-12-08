@@ -6,7 +6,7 @@ import { errorHandler } from "../../http/errors.js";
 const { prismaMock, emailMock } = vi.hoisted(() => ({
   prismaMock: {
     shipment: { findFirst: vi.fn(), update: vi.fn() },
-    order: { update: vi.fn() },
+    order: { update: vi.fn(), updateMany: vi.fn() },
     orderEvent: { create: vi.fn() },
     $transaction: vi.fn(),
   },
@@ -46,6 +46,7 @@ beforeEach(() => {
   prismaMock.orderEvent.create.mockResolvedValue({});
   prismaMock.shipment.update.mockResolvedValue({});
   prismaMock.order.update.mockResolvedValue({});
+  prismaMock.order.updateMany.mockResolvedValue({ count: 1 });
   emailMock.recordOrderEmail.mockResolvedValue("email-log-id");
   emailMock.notifyEmailWorker.mockResolvedValue(undefined);
 });
@@ -130,6 +131,61 @@ describe("GHN order status webhook", () => {
     expect(await repeated.json()).toMatchObject({ found: true, changed: false });
     expect(emailMock.recordOrderEmail).toHaveBeenCalledOnce();
     expect(emailMock.notifyEmailWorker).toHaveBeenCalledOnce();
+  });
+
+  it("records the carrier's delivery time and queues one email across repeated callbacks", async () => {
+    const orderId = "00000000-0000-4000-8000-000000000001";
+    const deliveredAt = "2026-12-07T18:30:00.000Z";
+    const shipment = { id: "shipment-id", orderId, status: "DELIVERING", rawPayload: null };
+    const order = { orderStatus: "SHIPPED", email: "customer@example.com", deliveredAt: null };
+    prismaMock.shipment.findFirst
+      .mockResolvedValueOnce({ ...shipment, order })
+      .mockResolvedValueOnce({
+        ...shipment,
+        status: "DELIVERED",
+        rawPayload: { ghn: { lastEventAt: deliveredAt } },
+        order: { ...order, orderStatus: "DELIVERED", deliveredAt: new Date(deliveredAt) },
+      });
+
+    const headers = { "content-type": "application/json", "x-ghn-webhook-secret": "test-webhook-secret-123456" };
+    const payload = { ShopID: 12345, OrderCode: "LADTEST", Status: "delivered" };
+    const response = await fetch(baseUrl + "/webhooks/ghn/order-status", {
+      method: "POST", headers, body: JSON.stringify({ ...payload, Time: deliveredAt }),
+    });
+    const repeated = await fetch(baseUrl + "/webhooks/ghn/order-status", {
+      method: "POST", headers, body: JSON.stringify({ ...payload, Time: "2026-12-07T18:31:00.000Z" }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ success: true, changed: true });
+    expect(repeated.status).toBe(200);
+    expect(await repeated.json()).toMatchObject({ success: true, changed: false });
+    expect(prismaMock.order.updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: { id: orderId, orderStatus: "SHIPPED", deliveredAt: null },
+      data: { orderStatus: "DELIVERED", deliveredAt: new Date(deliveredAt) },
+    });
+    expect(emailMock.recordOrderEmail).toHaveBeenCalledExactlyOnceWith(prismaMock, orderId, "ORDER_DELIVERED", order.email);
+    expect(emailMock.notifyEmailWorker).toHaveBeenCalledExactlyOnceWith("email-log-id");
+  });
+
+  it("does not queue the delivered email if another transaction already updated the order", async () => {
+    prismaMock.shipment.findFirst.mockResolvedValueOnce({
+      id: "shipment-id",
+      orderId: "00000000-0000-4000-8000-000000000001",
+      status: "DELIVERING",
+      order: { orderStatus: "SHIPPED", email: "customer@example.com", deliveredAt: null },
+    });
+    prismaMock.order.updateMany.mockResolvedValueOnce({ count: 0 });
+
+    const response = await fetch(baseUrl + "/webhooks/ghn/order-status", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-ghn-webhook-secret": "test-webhook-secret-123456" },
+      body: JSON.stringify({ ShopID: 12345, OrderCode: "LADTEST", Status: "delivered" }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(emailMock.recordOrderEmail).not.toHaveBeenCalled();
+    expect(emailMock.notifyEmailWorker).not.toHaveBeenCalled();
   });
 
   it("rejects callbacks for another GHN shop", async () => {

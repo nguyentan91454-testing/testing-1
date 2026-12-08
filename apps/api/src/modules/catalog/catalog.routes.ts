@@ -28,6 +28,24 @@ const querySchema = z.object({
 
 export const catalogRouter = Router();
 
+const productCardInclude = {
+  categories: { include: { category: true } },
+  images: { orderBy: { sortOrder: "asc" }, take: 1 },
+  variants: {
+    where: { isAvailable: true },
+    select: { id: true, sku: true, priceVnd: true, compareAtPriceVnd: true, stockQty: true },
+  },
+} satisfies Prisma.ProductInclude;
+
+catalogRouter.post("/lookup", async (request, response) => {
+  const { productIds } = z.object({ productIds: z.array(z.uuid()).min(1).max(50) }).parse(request.body);
+  const products = await prisma.product.findMany({
+    where: { id: { in: productIds }, status: "ACTIVE", isActive: true },
+    include: productCardInclude,
+  });
+  response.json({ success: true, data: products.map((item) => ({ ...item, images: item.images.map(publicCatalogImage) })) });
+});
+
 catalogRouter.get("/", async (request, response, next) => {
   try {
     const query = querySchema.parse(request.query);
@@ -101,11 +119,7 @@ catalogRouter.get("/", async (request, response, next) => {
         orderBy,
         skip: (query.page - 1) * query.limit,
         take: query.limit,
-        include: {
-          categories: { include: { category: true } },
-          images: { orderBy: { sortOrder: "asc" }, take: 1 },
-          variants: { where: { isAvailable: true }, select: { id: true, sku: true, priceVnd: true, compareAtPriceVnd: true, stockQty: true } },
-        },
+        include: productCardInclude,
       }),
       prisma.product.count({ where }),
     ]);
@@ -115,6 +129,43 @@ catalogRouter.get("/", async (request, response, next) => {
       data: items.map((item) => ({ ...item, images: item.images.map(publicCatalogImage) })),
       meta: { page: query.page, limit: query.limit, total, totalPages: Math.ceil(total / query.limit) },
     });
+  } catch (error) {
+    next(error);
+  }
+});
+
+catalogRouter.get("/:slug/reviews", async (request, response, next) => {
+  try {
+    const { slug } = z.object({ slug: z.string().min(1).max(160) }).parse(request.params);
+    const { page } = z.object({ page: z.coerce.number().int().min(1).max(100_000).default(1) }).parse(request.query);
+    const product = await prisma.product.findFirst({
+      where: { slug, status: "ACTIVE", isActive: true },
+      select: { id: true },
+    });
+    if (!product) throw new HttpError(404, "Không tìm thấy sản phẩm", "PRODUCT_NOT_FOUND");
+
+    const pageSize = 5;
+    const verified = { productId: product.id, isSample: false };
+    const select = { id: true, reviewerName: true, rating: true, comment: true, createdAt: true } as const;
+    const [summary, reviews, samples] = await prisma.$transaction([
+      prisma.productReview.aggregate({ where: verified, _avg: { rating: true }, _count: { _all: true } }),
+      prisma.productReview.findMany({
+        where: verified, select,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        skip: (page - 1) * pageSize, take: pageSize,
+      }),
+      prisma.productReview.findMany({
+        where: { productId: product.id, isSample: true }, select,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 3,
+      }),
+    ]);
+    response.json({ success: true, data: {
+      reviews,
+      samples: process.env.NODE_ENV === "production" ? [] : samples,
+      averageRating: summary._avg.rating,
+      total: summary._count._all,
+      totalPages: Math.ceil(summary._count._all / pageSize),
+    } });
   } catch (error) {
     next(error);
   }

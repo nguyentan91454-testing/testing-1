@@ -32,6 +32,10 @@ const customerOrdersQuery = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(20).default(10),
 });
+const customerReviewInput = z.object({
+  rating: z.number().int().min(1).max(5),
+  comment: z.string().trim().min(1).max(1000),
+});
 
 function checkoutPayment(orderCode: string, payment: { id: string; type: "FULL" | "DEPOSIT" | "COD"; amountVnd: number; status: "PENDING" | "SUCCEEDED" | "FAILED" } | null) {
   if (!payment || payment.status !== "PENDING") return null;
@@ -101,11 +105,66 @@ checkoutRouter.get("/mine/:orderId", requireCustomer, async (request, response, 
       discountVnd: true,
       subtotalVnd: true,
       note: true,
+      items: {
+        select: {
+          ...customerOrderSelect.items.select,
+          id: true,
+          review: { select: { rating: true } },
+        },
+      },
       events: { orderBy: { createdAt: "asc" }, select: { type: true, fromStatus: true, toStatus: true, createdAt: true } },
     } });
     if (!order) throw new HttpError(404, "Không tìm thấy đơn hàng trong tài khoản.", "ORDER_NOT_FOUND");
     response.json({ success: true, data: order });
   } catch (error) { next(error); }
+});
+
+checkoutRouter.post("/mine/:orderId/items/:itemId/review", requireCustomer, async (request, response, next) => {
+  try {
+    const { orderId, itemId } = z.object({ orderId: z.string().uuid(), itemId: z.string().uuid() }).parse(request.params);
+    const input = customerReviewInput.parse(request.body);
+    const userId = request.customer!.id;
+
+    const review = await prisma.$transaction(async (tx) => {
+      const item = await tx.orderItem.findFirst({
+        where: { id: itemId, orderId, order: { userId } },
+        select: {
+          id: true,
+          variant: { select: { productId: true } },
+          order: { select: { orderStatus: true, customerName: true, isDemo: true, code: true } },
+        },
+      });
+      if (!item) throw new HttpError(404, "Không tìm thấy sản phẩm trong đơn hàng.", "ORDER_ITEM_NOT_FOUND");
+      if (item.order.orderStatus !== "DELIVERED") {
+        throw new HttpError(409, "Bạn có thể đánh giá sau khi đơn hàng đã giao.", "ORDER_NOT_DELIVERED");
+      }
+
+      const [firstName = "", ...otherNames] = item.order.customerName.trim().split(/\s+/);
+      const lastName = otherNames.at(-1);
+      const reviewerName = lastName ? `${Array.from(firstName)[0]}. ${lastName}` : firstName || "Khách hàng";
+      return tx.productReview.create({
+        data: {
+          ...input,
+          orderItemId: item.id,
+          productId: item.variant.productId,
+          reviewerName,
+          isSample: item.order.isDemo && item.order.code.startsWith("DEMO-SEED-"),
+        },
+        select: { id: true, rating: true },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    response.status(201).json({ success: true, data: review });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      next(new HttpError(409, "Sản phẩm trong đơn hàng này đã được đánh giá.", "REVIEW_ALREADY_EXISTS"));
+      return;
+    }
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
+      next(new HttpError(409, "Đơn hàng vừa thay đổi. Vui lòng thử lại.", "ORDER_CHANGED"));
+      return;
+    }
+    next(error);
+  }
 });
 
 async function confirmMockPayment(orderId: string) {

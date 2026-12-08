@@ -7,7 +7,8 @@ const { prismaMock } = vi.hoisted(() => ({
   prismaMock: {
     $queryRaw: vi.fn(),
     $transaction: vi.fn(),
-    product: { findMany: vi.fn(), count: vi.fn() },
+    product: { findMany: vi.fn(), count: vi.fn(), findFirst: vi.fn() },
+    productReview: { aggregate: vi.fn(), findMany: vi.fn() },
   },
 }));
 vi.mock("../../lib/prisma.js", () => ({ prisma: prismaMock }));
@@ -59,4 +60,18 @@ it("rejects negative appliance filter values", async () => {
   const response = await fetch(`${baseUrl}/products?minCapacity=-1`);
   expect(response.status).toBe(400);
   expect(prismaMock.$queryRaw).not.toHaveBeenCalled();
+});
+
+it("uses only verified purchases for the public review average and count", async () => {
+  const sample = { id: "sample-1", reviewerName: "Khách mẫu", rating: 4, comment: "Ánh sáng dịu", createdAt: "2026-12-01T10:00:00.000Z" };
+  prismaMock.product.findFirst.mockResolvedValue({ id: "product-1" });
+  prismaMock.$transaction.mockResolvedValue([{ _avg: { rating: null }, _count: { _all: 0 } }, [], [sample]]);
+
+  const response = await fetch(`${baseUrl}/products/den-ban/reviews`);
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ data: { reviews: [], samples: [sample], total: 0, averageRating: null } });
+  expect(prismaMock.productReview.aggregate).toHaveBeenCalledWith(expect.objectContaining({
+    where: { productId: "product-1", isSample: false },
+  }));
 });

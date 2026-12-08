@@ -6,6 +6,7 @@ import { api } from "../lib/api";
 import { formatVnd } from "../lib/format";
 import { usePageMeta } from "../hooks/usePageMeta";
 import { ProductGrid } from "../components/ProductGrid";
+import { ProductReviewSection } from "../components/ProductReviewSection";
 
 export function ProductPage() {
   const { slug = "" } = useParams();
@@ -39,6 +40,7 @@ export function ProductPage() {
       </section>
     </div>
     <section className="spec-section"><div><span className="eyebrow">THÔNG TIN SẢN PHẨM</span><h2>Chi tiết làm nên khác biệt.</h2></div><dl>{product.attributes?.map((item) => <div key={item.attribute.key}><dt>{item.attribute.label}</dt><dd>{String(item.value)}{item.attribute.unit ? ` ${item.attribute.unit}` : ""}</dd></div>)}{product.categories?.length ? <div><dt>Danh mục</dt><dd>{product.categories.map((item) => item.category.name).join(", ")}</dd></div> : null}{product.spaces?.length ? <div><dt>Không gian phù hợp</dt><dd>{product.spaces.map((item) => item.space.name).join(", ")}</dd></div> : null}</dl></section>
+    <ProductReviewSection key={slug} slug={slug}/>
     {(related.data?.length??0)>1&&<section className="related-products"><div className="section-heading"><div><span className="eyebrow">CÙNG DANH MỤC</span><h2>Có thể bạn cũng thích.</h2></div><Link to={`/products?category=${product.categories?.[0]?.category.slug??""}`} className="text-link">Xem tất cả <ArrowRight size={14}/></Link></div><ProductGrid products={(related.data??[]).filter(item=>item.id!==product.id).slice(0,4)}/></section>}
   </div>;
 }

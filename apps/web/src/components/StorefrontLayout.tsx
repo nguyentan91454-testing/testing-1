@@ -2,10 +2,11 @@ import { CustomerAvatar } from "./CustomerAvatar";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, ChevronDown, Compass, Lightbulb, LogOut, Menu, PackageSearch, Search, ShoppingBag, UserRound, X } from "lucide-react";
+import { ArrowRight, ChevronDown, Compass, Heart, Lightbulb, LogOut, Menu, PackageSearch, Search, ShoppingBag, UserRound, X } from "lucide-react";
 import { api } from "../lib/api";
 import { ChatWidget } from "./chat/ChatWidget";
 import { ThemeToggle } from "./ThemeToggle";
+import { FavoritesProvider } from "./FavoritesProvider";
 
 export function StorefrontLayout() {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -57,7 +58,7 @@ export function StorefrontLayout() {
   }
 
   return (
-    <>
+    <FavoritesProvider customerId={customer.data?.id} authPending={customer.isPending}>
       <header className="site-header">
         <div className="header-main wrap">
           <button className="icon-button mobile-menu-trigger" aria-label={menuOpen ? "Đóng menu" : "Mở menu"} onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</button>
@@ -70,6 +71,9 @@ export function StorefrontLayout() {
           <div className="header-actions">
             <Link className="header-text-link" to="/products">Khám phá</Link>
             {customer.data ? <div className="customer-account-menu-wrap" ref={accountMenuRef}><button className="customer-account-link" aria-haspopup="menu" aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen((open) => !open)} title="Mở menu tài khoản"><CustomerAvatar customerId={customer.data.id} avatarUrl={customer.data.avatarUrl} size={16}/><span>{customer.data.name||"Tài khoản"}</span><ChevronDown size={13}/></button>{accountMenuOpen&&<div className="customer-account-menu" role="menu"><Link role="menuitem" to="/account" onClick={()=>setAccountMenuOpen(false)}><UserRound size={16}/><span>Thông tin cá nhân</span></Link><Link role="menuitem" to="/account/orders" onClick={()=>setAccountMenuOpen(false)}><ShoppingBag size={16}/><span>Đơn mua</span></Link><button role="menuitem" type="button" onClick={()=>logout.mutate()} disabled={logout.isPending}><LogOut size={16}/><span>{logout.isPending?"Đang đăng xuất…":"Đăng xuất"}</span></button></div>}</div> : <Link className="customer-account-link" to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} aria-label="Đăng nhập"><UserRound size={17}/><span>Đăng nhập</span></Link>}
+            <NavLink className="favorites-header-link" to="/favorites" aria-label="Yêu thích / Favorites" title="Yêu thích / Favorites">
+              <Heart size={22} aria-hidden="true" />
+            </NavLink>
             <Link className="bag-link" to="/cart" aria-label={`Giỏ hàng, ${cartCount} sản phẩm`}><ShoppingBag size={21} /><span>Giỏ hàng</span><b>{cartQuery.isLoading ? "–" : cartCount}</b></Link>
             <ThemeToggle />
           </div>
@@ -99,6 +103,6 @@ export function StorefrontLayout() {
         <div className="wrap footer-bottom"><span>© 2026 Konyappi Shop</span><span>Designed for the way home feels.</span></div>
       </footer>
       <ChatWidget />
-    </>
+    </FavoritesProvider>
   );
 }

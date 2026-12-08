@@ -97,6 +97,30 @@ describe("order email templates", () => {
     expect(rendered.text).not.toContain("Mã vận đơn");
   });
 
+  it("shows the Vietnamese delivery date, product image and order link in the delivered email", () => {
+    const trackingUrl = "https://shop.example/orders/track?code=DEMO-123#token=signed-token";
+    const rendered = renderOrderEmail("ORDER_DELIVERED", {
+      ...sampleOrder,
+      orderStatus: "DELIVERED",
+      paymentStatus: "COD_PENDING",
+      deliveredAt: new Date("2026-12-07T18:30:00Z"),
+      trackingUrl,
+      items: [{ ...sampleOrder.items[0]!, imageSrc: "cid:order-image-1@konyappi.shop" }],
+    });
+
+    expect(rendered.subject).toBe("Đã giao hàng / Delivered · DEMO-123");
+    expect(rendered.html).toContain("Đã giao hàng / Delivered</h1>");
+    expect(rendered.html).toContain('src="cid:order-image-1@konyappi.shop"');
+    expect(rendered.html).toContain(`href="${trackingUrl}"`);
+    expect(rendered.html).toContain("Xem đơn hàng / View order");
+    expect(rendered.html).toContain("08/12/2026");
+    expect(rendered.text).toContain("Ngày giao / Delivery date: 08/12/2026");
+    expect(rendered.text).toContain(`Xem đơn hàng / View order: ${trackingUrl}`);
+    for (const body of [rendered.html, rendered.text]) {
+      expect(body).not.toMatch(/Thu khi giao hàng|Cần thanh toán trước/);
+    }
+  });
+
   it("shows cancelled order details, thumbnails, and support for recorded payments", () => {
     const trackingUrl = "https://shop.example/orders/track?code=ORDER-123#token=signed-token";
     const rendered = renderOrderEmail("ORDER_CANCELLED", {
