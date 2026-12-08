@@ -7,6 +7,7 @@ import { ensureDemoProductImage, loadDemoProductImages } from "./demo-images.js"
 import { additionalCatalogProducts, additionalLightingProducts } from "./seed-catalog-additions.js";
 import { freshApplianceProducts, freshDecorProducts, replacementProducts } from "./seed-catalog-fresh.js";
 import { seedCommerceDemo } from "./seed-commerce-demo.js";
+import { backfillDemoPackages, demoPackageFor } from "./seed-shipping-measurements.js";
 
 const retiredDemoSlugs = new Set([
   "den-tha-hinh-hoc-compact", "den-tha-hinh-hoc-lon", "den-ban-khop-xoay-mini", "den-op-tran-vien-kim-loai-lon",
@@ -268,7 +269,11 @@ async function main() {
         create: { productId: product.id, attributeId: definition.id, value: value as never },
       });
     }
-    await prisma.variant.upsert({ where: { sku: item.sku }, update: { productId: product.id, priceVnd: item.price }, create: { productId: product.id, sku: item.sku, priceVnd: item.price, stockQty: 10, isAvailable: true, weightG: 1_000, packLengthMm: 300, packWidthMm: 250, packHeightMm: 200 } });
+    await prisma.variant.upsert({
+      where: { sku: item.sku },
+      update: { productId: product.id, priceVnd: item.price },
+      create: { productId: product.id, sku: item.sku, priceVnd: item.price, stockQty: 10, isAvailable: true, ...demoPackageFor(item.sku) },
+    });
     const space = await prisma.space.findUniqueOrThrow({ where: { slug: item.space } });
     await prisma.productSpace.upsert({ where: { productId_spaceId: { productId: product.id, spaceId: space.id } }, update: {}, create: { productId: product.id, spaceId: space.id } });
     const style = await prisma.style.findUniqueOrThrow({ where: { slug: item.style } });
@@ -277,6 +282,7 @@ async function main() {
 
   await prisma.product.updateMany({ where: { slug: { in: [...retiredDemoSlugs] } }, data: { status: ProductStatus.ARCHIVED, isActive: false } });
 
+  await backfillDemoPackages(prisma);
   await seedCommerceDemo(prisma);
 }
 
