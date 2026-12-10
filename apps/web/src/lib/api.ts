@@ -99,6 +99,15 @@ async function requestMultipart<T>(path: string, file: File): Promise<T> {
   return (body?.data ?? body) as T;
 }
 
+async function requestAudioTranscription(file: File): Promise<{ text: string }> {
+  const form = new FormData();
+  form.append("audio", file);
+  const response = await fetch("/api/v1/chat/transcribe", { method: "POST", credentials: "include", body: form });
+  const body = await response.json().catch(() => null) as { data?: { text: string }; message?: string; code?: string } | null;
+  if (!response.ok) throw new ApiError(body?.message ?? "Không thể nhận dạng giọng nói.", response.status, body?.code);
+  return body?.data ?? { text: "" };
+}
+
 export const api = {
   products: (search: URLSearchParams) => request<Product[]>(`/products?${search.toString()}`),
   catalog: (search: URLSearchParams) => requestWithMeta<Product[]>(`/products?${search.toString()}`),
@@ -120,6 +129,7 @@ export const api = {
   calculateLighting: (input: { areaM2: number; roomType: string; ceilingHeightM: number; clearanceHeightM: number }) => request<LightingResult>("/lighting/calculate", { method: "POST", body: JSON.stringify(input) }),
   sendMessage: (message: string) => request<{ messageId: string; answer: string; limitedMode: boolean; latencyMs: number }>("/chat/messages", { method: "POST", body: JSON.stringify({ message }) }),
   sendChatMessage: (input: { message: string; contactDetails?: { name: string; phone: string }; orderVerification?: { code: string; phoneLast4: string } }) => request<{ messageId: string; answer: string; limitedMode: boolean; latencyMs: number; products?: Array<{ id: string; slug: string; name: string; priceVnd: number; image: { url: string; alt: string } | null; variantId: string | null; reason?: string }> }>("/chat/messages", { method: "POST", body: JSON.stringify(input) }),
+  transcribeChatAudio: requestAudioTranscription,
   createContactRequest: (input:{name:string;phone:string;message:string}) => request<{id:string;status:string}>("/chat/contact-requests", { method:"POST", body:JSON.stringify(input) }),
   resetChat: () => request<{ sessionId: string }>("/chat/session/reset", { method: "POST" }),
   chatFeedback: (messageId: string, feedback: 1 | -1) => request<{ messageId: string; feedback: number }>(`/chat/messages/${messageId}/feedback`, { method: "PATCH", body: JSON.stringify({ feedback }) }),

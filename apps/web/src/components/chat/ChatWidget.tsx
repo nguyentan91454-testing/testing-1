@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowUp, Check, MessageCircle, RotateCcw, Send, ShoppingBag, ThumbsDown, ThumbsUp, X } from "lucide-react";
+import { ArrowUp, Check, Mic, MessageCircle, RotateCcw, Send, ShoppingBag, Square, ThumbsDown, ThumbsUp, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api } from "../../lib/api";
 import { formatVnd } from "../../lib/format";
@@ -20,6 +20,10 @@ const welcomeMessage = "Chào bạn, mình có thể giúp tìm sản phẩm, so
 export function ChatWidget() {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
+  const [recording, setRecording] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
+  const [voiceError, setVoiceError] = useState("");
+  const recorderRef = useRef<MediaRecorder | null>(null);
   const [messages, setMessages] = useState<Message[]>([{ role: "assistant", text: welcomeMessage }]);
   const [auxiliaryPanel, setAuxiliaryPanel] = useState<AuxiliaryPanel>(null);
   const [contactName, setContactName] = useState("");
@@ -61,6 +65,60 @@ export function ChatWidget() {
   function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     ask(text);
+  }
+
+  async function toggleRecording() {
+    setVoiceError("");
+    if (recording) {
+      recorderRef.current?.stop();
+      setRecording(false);
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setVoiceError("Trình duyệt này chưa hỗ trợ ghi âm. Hãy thử phiên bản mới nhất của Chrome, Edge hoặc Safari.");
+      return;
+    }
+
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      setVoiceError("Không truy cập được micro. Hãy cấp quyền micro cho trang trong cài đặt trình duyệt.");
+      return;
+    }
+
+    const mimeType = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm", "audio/ogg;codecs=opus"]
+      .find((type) => MediaRecorder.isTypeSupported(type));
+    const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+    recorderRef.current = recorder;
+    const chunks: BlobPart[] = [];
+    recorder.ondataavailable = (event) => { if (event.data.size > 0) chunks.push(event.data); };
+    recorder.onerror = () => {
+      stream.getTracks().forEach((track) => track.stop());
+      setRecording(false);
+      setVoiceError("Có lỗi khi ghi âm. Vui lòng thử lại.");
+    };
+    recorder.onstop = async () => {
+      stream.getTracks().forEach((track) => track.stop());
+      recorderRef.current = null;
+      const audio = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+      if (!audio.size) {
+        setVoiceError("Bản ghi âm trống. Hãy nói gần micro rồi thử lại.");
+        return;
+      }
+      const extension = audio.type.includes("mp4") ? "m4a" : audio.type.includes("ogg") ? "ogg" : "webm";
+      setTranscribing(true);
+      try {
+        const result = await api.transcribeChatAudio(new File([audio], "recording." + extension, { type: audio.type }));
+        setText((current) => (current ? current.trimEnd() + " " : "") + result.text);
+      } catch (error) {
+        setVoiceError(error instanceof Error ? error.message : "Không thể nhận dạng giọng nói. Vui lòng thử lại.");
+      } finally {
+        setTranscribing(false);
+      }
+    };
+    recorder.start();
+    setRecording(true);
   }
 
   function lookupOrder(event: FormEvent<HTMLFormElement>) {
@@ -144,9 +202,10 @@ export function ChatWidget() {
         </div>
         <form className="chat-form" onSubmit={send}>
           <input maxLength={500} value={text} onChange={(event) => setText(event.target.value)} placeholder="Bạn đang cần tìm gì?" aria-label="Tin nhắn tư vấn" />
+          <button type="button" className={"chat-mic-button" + (recording ? " is-recording" : "")} aria-label={recording ? "Dừng ghi âm" : "Ghi âm tin nhắn"} aria-pressed={recording} title={recording ? "Dừng ghi âm" : "Ghi âm tin nhắn"} disabled={transcribing || mutation.isPending} onClick={toggleRecording}>{recording ? <Square size={16} /> : <Mic size={17} />}</button>
           <button aria-label="Gửi tin nhắn" disabled={!text.trim() || mutation.isPending}><ArrowUp size={19} /></button>
         </form>
-        <small className="chat-demo-note">Giá, tồn kho và thông số được kiểm tra từ dữ liệu cửa hàng.</small>
+        <small className={voiceError ? "chat-demo-note chat-voice-error" : "chat-demo-note"} role={voiceError ? "alert" : undefined}>{voiceError || (recording ? "Đang ghi âm. Nhấn nút micro để kết thúc." : transcribing ? "Đang nhận dạng giọng nói…" : "Giá, tồn kho và thông số được kiểm tra từ dữ liệu cửa hàng.")}</small>
       </>}
     </section>}
     <button className={"chat-launcher " + (open ? "is-open" : "")} onClick={() => setOpen(!open)} aria-label={open ? "Đóng tư vấn" : "Mở trợ lý mua sắm"}>

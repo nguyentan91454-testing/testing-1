@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Router, type Request, type Response } from "express";
 import { rateLimit } from "express-rate-limit";
+import multer from "multer";
 import { z } from "zod";
 import { env } from "../../config/env.js";
 import { optionalCustomer } from "../../http/customer-auth.js";
@@ -17,6 +18,19 @@ const chatIpLimiter = rateLimit({ windowMs: 24 * 60 * 60_000, limit: 80, standar
 const contactRequestLimiter = rateLimit({ windowMs: 60 * 60_000, limit: 3, standardHeaders: "draft-8", legacyHeaders: false });
 const orderLookupLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 5, standardHeaders: "draft-8", legacyHeaders: false, skip: (request) => !request.body?.orderVerification });
 const sessionResetLimiter = rateLimit({ windowMs: 60 * 60_000, limit: 20, standardHeaders: "draft-8", legacyHeaders: false });
+const transcriptionLimiter = rateLimit({ windowMs: 60 * 60_000, limit: 20, standardHeaders: "draft-8", legacyHeaders: false });
+const audioUploadLimit = 20 * 1024 * 1024;
+const receiveAudio = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: audioUploadLimit, files: 1 },
+  fileFilter: (_request, file, callback) => {
+    if (!["audio/webm", "audio/mp4", "audio/mpeg", "audio/mpga", "audio/m4a", "audio/wav", "audio/x-wav", "audio/ogg", "audio/flac"].includes(file.mimetype)) {
+      callback(new Error("Unsupported audio type"));
+      return;
+    }
+    callback(null, true);
+  },
+}).single("audio");
 const contactPhoneSchema = z.string().trim().transform((value) => {
   const compact = value.replace(/[\s()-]/g, "");
   return compact.startsWith("+84") ? `0${compact.slice(3)}` : compact;
@@ -28,6 +42,46 @@ const messageSchema = z.object({
   contactDetails: z.object({ name: z.string().trim().min(2).max(120), phone: contactPhoneSchema }).optional(),
 });
 const contactRequestSchema = z.object({ name: z.string().trim().min(2).max(120), phone: contactPhoneSchema, message: z.string().trim().min(5).max(1000) });
+
+chatRouter.post("/transcribe", transcriptionLimiter, (request, response, next) => {
+  receiveAudio(request, response, (error) => {
+    if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") {
+      next(new HttpError(413, "Bản ghi âm không được vượt quá 20 MB.", "AUDIO_TOO_LARGE"));
+      return;
+    }
+    if (error) {
+      next(new HttpError(400, "Định dạng âm thanh chưa được hỗ trợ.", "AUDIO_INVALID"));
+      return;
+    }
+    next();
+  });
+}, async (request, response, next) => {
+  try {
+    const audio = request.file;
+    if (!audio) throw new HttpError(400, "Không nhận được bản ghi âm.", "AUDIO_REQUIRED");
+    if (!env.OPENAI_API_KEY) throw new HttpError(503, "Tính năng nhận dạng giọng nói chưa được cấu hình.", "TRANSCRIPTION_NOT_CONFIGURED");
+
+    const form = new FormData();
+    form.append("file", new Blob([new Uint8Array(audio.buffer)], { type: audio.mimetype }), audio.originalname);
+    form.append("model", "gpt-4o-mini-transcribe");
+    form.append("language", "vi");
+    form.append("response_format", "json");
+    const transcriptionResponse = await fetch("https://api.openai.com/v1/audio/transcriptions", {
+      method: "POST",
+      headers: { authorization: "Bearer " + env.OPENAI_API_KEY },
+      body: form,
+      signal: AbortSignal.timeout(60_000),
+    });
+    if (!transcriptionResponse.ok) {
+      throw new HttpError(502, "Không thể nhận dạng bản ghi âm. Vui lòng thử lại.", "TRANSCRIPTION_FAILED");
+    }
+    const result = z.object({ text: z.string().trim().min(1).max(500) }).safeParse(await transcriptionResponse.json());
+    if (!result.success) throw new HttpError(422, "Không nhận diện được lời nói trong bản ghi âm.", "TRANSCRIPTION_EMPTY");
+    response.json({ success: true, data: { text: result.data.text } });
+  } catch (error) {
+    next(error);
+  }
+});
 
 chatRouter.post("/contact-requests", contactRequestLimiter, async (request, response, next) => {
   try {

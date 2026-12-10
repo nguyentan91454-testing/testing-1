@@ -419,6 +419,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .chat-form input { min-width: 0; flex: 1; height: 38px; padding: 0 10px; border: 1px solid #dce1d9; background: #fff; font-size: 11px; }
 .chat-form button { display: grid; place-items: center; width: 38px; border: 0; background: var(--green-deep); color: #fff; cursor: pointer; }
 .chat-form button:disabled { opacity: .5; cursor: not-allowed; }
+.chat-form .chat-mic-button { flex: 0 0 38px; background: var(--soft-green); color: var(--green-deep); }
+.chat-form .chat-mic-button.is-recording { background: #f8e7e2; color: var(--coral); }
+.chat-demo-note.chat-voice-error { color: var(--coral); }
 .chat-demo-note { padding: 0 13px 9px; color: #7a857d; font-size: 8px; }
 
 .catalog-page, .product-page, .cart-page, .checkout-page { min-height: 65vh; padding-bottom: 70px; }
