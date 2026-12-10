@@ -69,7 +69,11 @@ chatRouter.post("/messages", optionalCustomer, chatIpLimiter, orderLookupLimiter
 
     const startedAt = Date.now();
     const storedMessage = redactPersonalData(input.message);
-    const history = await prisma.chatMessage.findMany({ where: { sessionId: session.id }, orderBy: { createdAt: "desc" }, take: 9, select: { role: true, content: true } });
+    const history = await prisma.chatMessage.findMany({
+      where: { sessionId: session.id },
+      orderBy: [{ createdAt: "asc" }, { role: "asc" }],
+      select: { role: true, content: true },
+    });
     const context = {
       sessionId: session.id,
       ...(request.customer ? { customerId: request.customer.id } : {}),
@@ -81,7 +85,8 @@ chatRouter.post("/messages", optionalCustomer, chatIpLimiter, orderLookupLimiter
       ? { answer: refusalText, limitedMode: false, tokensIn: 0, tokensOut: 0, toolCalls: [] }
       : await generateChatAnswer({
         message: storedMessage,
-        history: [...history.reverse(), { role: "USER", content: storedMessage }],
+        history: [...history.slice(-9), { role: "USER", content: storedMessage }],
+        olderMessages: history.slice(0, -9).filter(({ role }) => role === "USER").map(({ content }) => content),
         context,
         policy,
       });

@@ -184,6 +184,36 @@ type ChatHistory = Parameters<typeof providerHistory>[0];
 const categoryAliases = new Map([["trang-tri", "home-decor"], ["do-trang-tri", "home-decor"],
   ["gia-dung", "home-appliances"], ["do-gia-dung", "home-appliances"]]);
 
+function shoppingPreferenceSummary(messages: string[], catalog: CatalogFilters): string {
+  const preferences = new Map<string, string>();
+  const productPattern = /máy lọc không khí|máy hút bụi|robot hút bụi|máy hút ẩm|máy tạo ẩm|máy sấy quần áo|nồi chiên không dầu|nồi cơm điện|máy xay sinh tố|bếp điện|đèn ốp trần|đèn thả|đèn bàn|đèn ngủ|đèn treo tường|đèn chùm|đèn|quạt|gương|tranh|thảm|gối|rèm|bình hoa|đồ trang trí|đồ gia dụng/g;
+  for (const message of messages) {
+    const normalized = `-${catalogSlug(message)}-`;
+    const product = [...message.matchAll(productPattern)].at(-1)?.[0];
+    if (product) preferences.set("Loại sản phẩm", product.toLocaleLowerCase("vi"));
+
+    for (const field of ["category", "space", "style"] as const) {
+      const match = catalog[field].find(({ name, slug }) => {
+        const label = catalogSlug(name);
+        return normalized.includes(`-${slug}-`) || (label.length >= 3 && normalized.includes(`-${label}-`));
+      });
+      if (match) preferences.set(field, match.name);
+    }
+
+    const budget = maxBudgetFromMessage(message);
+    if (budget !== undefined) preferences.set("Ngân sách tối đa", `${budget} VND`);
+    if (/(?:không|bỏ|khỏi)\s+(?:giới hạn|quan tâm|cần)\s+(?:về\s+)?(?:ngân sách|giá)/i.test(message)) {
+      preferences.delete("Ngân sách tối đa");
+    }
+
+    const area = message.match(/\b\d+(?:[.,]\d+)?\s*(?:m²|m2|mét vuông)\b/i)?.[0];
+    if (area) preferences.set("Diện tích", area);
+    const height = message.match(/(?:chiều cao trần|trần cao|cao trần|chiều cao)\s*(?:là|khoảng)?\s*\d+(?:[.,]\d+)?\s*(?:mét|m)\b/i)?.[0];
+    if (height) preferences.set("Chiều cao trần", height);
+  }
+  return [...preferences].map(([key, value]) => `${key}: ${value}`).join("; ");
+}
+
 async function bestSellerAnswer(message: string, history: ChatHistory) {
   const query = catalogSlug(message);
   const bestseller = /(?:^|-)(?:ban-chay|best-?sellers?)(?:-|$)/;
@@ -287,6 +317,7 @@ async function executeCalls(calls: ProviderToolCall[], context: ChatToolContext,
 export async function generateChatAnswer(input: {
   message: string;
   history: Array<{ role: "USER" | "ASSISTANT" | "TOOL"; content: string }>;
+  olderMessages?: string[];
   context: ChatToolContext;
   policy: ChatPolicy;
 }): Promise<{ answer: string; limitedMode: boolean; tokensIn: number; tokensOut: number; toolCalls: unknown[] }> {
@@ -318,7 +349,11 @@ export async function generateChatAnswer(input: {
   const catalog = { category, space, style };
   const catalogContext = Object.entries(catalog).map(([field, labels]) =>
     `${field}: ${labels.map(({ name, slug }) => `${slug} (${name})`).join(", ") || "chưa có nhãn"}`).join("\n");
-  const system = `${buildContext(input.policy, input.context)}\nDanh mục catalog của cửa hàng (mã và tên):\n${catalogContext}\nCác roomType hợp lệ để gọi calculate_lighting: ${roomTypes.map(({ roomType }) => roomType).join(", ") || "chưa có cấu hình"}.`;
+  const rememberedPreferences = shoppingPreferenceSummary(input.olderMessages ?? [], catalog);
+  const preferenceContext = rememberedPreferences
+    ? `\nTiêu chí mua sắm đã ghi nhận từ các tin cũ trong cùng phiên: ${rememberedPreferences}. Giữ các tiêu chí này khi khách hỏi tiếp, trừ khi khách thay đổi hoặc bỏ chúng.`
+    : "";
+  const system = `${buildContext(input.policy, input.context)}\nDanh mục catalog của cửa hàng (mã và tên):\n${catalogContext}\nCác roomType hợp lệ để gọi calculate_lighting: ${roomTypes.map(({ roomType }) => roomType).join(", ") || "chưa có cấu hình"}.${preferenceContext}`;
   let toolCallCount = 0;
   for (let turn = 0; turn < 5; turn += 1) {
     const estimatedInput = Math.ceil((system.length + contents.reduce((size, item) => size + JSON.stringify(item).length, 0)) / 3.5);

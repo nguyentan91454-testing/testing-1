@@ -215,6 +215,53 @@ describe("chat message endpoint", () => {
     expect(JSON.parse(followup.messages.at(-1).content).note).toContain("chưa có các nhãn phong cách");
   });
 
+  it("remembers older shopping preferences without sending the old message text to Groq", async () => {
+    aiEnv.AI_PROVIDER = "groq";
+    aiEnv.GROQ_API_KEY = "test-groq-key";
+    prismaMock.aiUsage.aggregate.mockResolvedValue({ _sum: { estCostMicroUsd: null } });
+    prismaMock.lightingRule.findMany.mockResolvedValue([]);
+    prismaMock.chatSession.findUnique.mockResolvedValue({ id: "session-db-id", userId: null });
+
+    const olderRequest = "Gợi ý đèn phòng khách phong cách hiện đại dưới 5 triệu, diện tích 20 m2, trần cao 2,8 m. Cụm cũ không gửi.";
+    const recentHistory = Array.from({ length: 9 }, (_, index) => ({
+      role: index % 2 === 0 ? "USER" as const : "ASSISTANT" as const,
+      content: "Tin gần đây " + (index + 1),
+    }));
+    prismaMock.chatMessage.findMany.mockResolvedValue([
+      { role: "USER" as const, content: olderRequest },
+      { role: "ASSISTANT" as const, content: "Mình sẽ tìm theo yêu cầu." },
+      ...recentHistory,
+    ].reverse());
+
+    const realFetch = globalThis.fetch;
+    const groqFetch = vi.fn().mockResolvedValue(Response.json({
+      choices: [{ message: { content: "Mình sẽ tiếp tục tìm sản phẩm phù hợp." } }],
+      usage: { prompt_tokens: 100, completion_tokens: 12 },
+    }));
+    vi.stubGlobal("fetch", (url: string, options: RequestInit) =>
+      url === "https://api.groq.com/openai/v1/chat/completions" ? groqFetch(url, options) : realFetch(url, options));
+
+    const response = await realFetch(baseUrl + "/chat/messages", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: "chat_session=123e4567-e89b-42d3-a456-426614174000" },
+      body: JSON.stringify({ message: "Có mẫu nào tương tự không?" }),
+    });
+    const body = await response.json() as { data: { answer: string; limitedMode: boolean } };
+
+    expect(response.status).toBe(200);
+    expect(body.data).toMatchObject({ answer: "Mình sẽ tiếp tục tìm sản phẩm phù hợp.", limitedMode: false });
+    const providerRequest = JSON.parse(String(groqFetch.mock.calls[0]?.[1]?.body)) as {
+      messages: Array<{ content: string | null }>;
+    };
+    expect(providerRequest.messages[0]?.content).toContain("Loại sản phẩm: đèn");
+    expect(providerRequest.messages[0]?.content).toContain("space: Phòng khách");
+    expect(providerRequest.messages[0]?.content).toContain("style: Hiện đại");
+    expect(providerRequest.messages[0]?.content).toContain("Ngân sách tối đa: 5000000 VND");
+    expect(providerRequest.messages[0]?.content).toContain("Diện tích: 20 m2");
+    expect(providerRequest.messages[0]?.content).toContain("Chiều cao trần: trần cao 2,8 m");
+    expect(providerRequest.messages.map(({ content }) => content).join("\n")).not.toContain("Cụm cũ không gửi");
+  });
+
   it("redacts personal data from persisted conversation messages", async () => {
     const response = await fetch(`${baseUrl}/chat/messages`, {
       method: "POST",
