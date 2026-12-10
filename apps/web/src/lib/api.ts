@@ -63,6 +63,7 @@ export type ProductReviews = {
 export type ProfileUpdate = Partial<Pick<Customer, "name" | "phone" | "province" | "ward" | "addressDetail">>;
 export type FirebaseLoginResult = Customer & { isNewAccount: boolean };
 export interface RegistrationResult { verificationRequired: true; emailSent: boolean; email: string }
+export interface RecommendationResponse { products: Array<Product & { reason: string; recommendationScore: number; recommendationSource: "CONTENT" | "COLLABORATIVE" | "HYBRID" }>; algorithm: "CONTENT" | "COLLABORATIVE" | "HYBRID" }
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly code?: string) {
@@ -101,6 +102,7 @@ async function requestMultipart<T>(path: string, file: File): Promise<T> {
 export const api = {
   products: (search: URLSearchParams) => request<Product[]>(`/products?${search.toString()}`),
   catalog: (search: URLSearchParams) => requestWithMeta<Product[]>(`/products?${search.toString()}`),
+  recommendations: (slug: string, limit = 4) => request<RecommendationResponse>(`/recommendations/products/${encodeURIComponent(slug)}?limit=${limit}`),
   product: (slug: string) => request<Product>(`/products/${encodeURIComponent(slug)}`),
   productReviews: (slug: string, page: number) => request<ProductReviews>(`/products/${encodeURIComponent(slug)}/reviews?page=${page}`),
   categories: () => request<TaxonomyItem[]>("/categories"),
@@ -117,7 +119,7 @@ export const api = {
   lightingRoomTypes: () => request<Array<{ roomType: string; lumenPerM2: number; notes: string | null }>>("/lighting/room-types"),
   calculateLighting: (input: { areaM2: number; roomType: string; ceilingHeightM: number; clearanceHeightM: number }) => request<LightingResult>("/lighting/calculate", { method: "POST", body: JSON.stringify(input) }),
   sendMessage: (message: string) => request<{ messageId: string; answer: string; limitedMode: boolean; latencyMs: number }>("/chat/messages", { method: "POST", body: JSON.stringify({ message }) }),
-  sendChatMessage: (input: { message: string; contactDetails?: { name: string; phone: string }; orderVerification?: { code: string; phoneLast4: string } }) => request<{ messageId: string; answer: string; limitedMode: boolean; latencyMs: number; products?: Array<{ id: string; slug: string; name: string; priceVnd: number; image: { url: string; alt: string } | null; variantId: string | null }> }>("/chat/messages", { method: "POST", body: JSON.stringify(input) }),
+  sendChatMessage: (input: { message: string; contactDetails?: { name: string; phone: string }; orderVerification?: { code: string; phoneLast4: string } }) => request<{ messageId: string; answer: string; limitedMode: boolean; latencyMs: number; products?: Array<{ id: string; slug: string; name: string; priceVnd: number; image: { url: string; alt: string } | null; variantId: string | null; reason?: string }> }>("/chat/messages", { method: "POST", body: JSON.stringify(input) }),
   createContactRequest: (input:{name:string;phone:string;message:string}) => request<{id:string;status:string}>("/chat/contact-requests", { method:"POST", body:JSON.stringify(input) }),
   resetChat: () => request<{ sessionId: string }>("/chat/session/reset", { method: "POST" }),
   chatFeedback: (messageId: string, feedback: 1 | -1) => request<{ messageId: string; feedback: number }>(`/chat/messages/${messageId}/feedback`, { method: "PATCH", body: JSON.stringify({ feedback }) }),

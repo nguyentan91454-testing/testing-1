@@ -108,7 +108,7 @@ chatRouter.post("/messages", optionalCustomer, chatIpLimiter, orderLookupLimiter
       const candidates = Array.isArray(result.products) ? result.products : result.product ? [result.product] : [];
       return candidates.flatMap((candidate) => {
         if (!candidate || typeof candidate !== "object") return [];
-        const product = candidate as { id?: unknown; slug?: unknown; name?: unknown; minPriceVnd?: unknown; images?: unknown; variants?: unknown };
+        const product = candidate as { id?: unknown; slug?: unknown; name?: unknown; minPriceVnd?: unknown; images?: unknown; variants?: unknown; reason?: unknown };
         if (typeof product.id !== "string" || typeof product.slug !== "string" || typeof product.name !== "string") return [];
         const image = Array.isArray(product.images) ? product.images[0] : null;
         const variants = Array.isArray(product.variants) ? product.variants : [];
@@ -124,6 +124,7 @@ chatRouter.post("/messages", optionalCustomer, chatIpLimiter, orderLookupLimiter
           priceVnd: minVariantPrice ?? (typeof product.minPriceVnd === "number" ? product.minPriceVnd : 0),
           image: image && typeof image === "object" && typeof (image as { url?: unknown }).url === "string" ? { url: publicCatalogImageUrl((image as { url: string }).url), alt: typeof (image as { alt?: unknown }).alt === "string" ? (image as { alt: string }).alt : product.name } : null,
           variantId: variants.find((variant) => variant && typeof variant === "object" && typeof (variant as { id?: unknown }).id === "string") ? (variants.find((variant) => variant && typeof variant === "object" && typeof (variant as { id?: unknown }).id === "string") as { id: string }).id : null,
+          ...(typeof product.reason === "string" ? { reason: product.reason } : {}),
         }];
       });
     }).slice(0, 5);

@@ -5,7 +5,7 @@ import { Link } from "react-router-dom";
 import { api } from "../../lib/api";
 import { formatVnd } from "../../lib/format";
 
-type ChatProduct = { id: string; slug: string; name: string; priceVnd: number; image: { url: string; alt: string } | null; variantId: string | null };
+type ChatProduct = { id: string; slug: string; name: string; priceVnd: number; image: { url: string; alt: string } | null; variantId: string | null; reason?: string };
 type Message = { role: "assistant" | "user"; text: string; id?: string; products?: ChatProduct[]; feedback?: number };
 type AuxiliaryPanel = "contact" | "order" | null;
 
@@ -106,6 +106,7 @@ export function ChatWidget() {
             {product.image ? <img src={product.image.url} alt={product.image.alt} /> : <div className="chat-product-placeholder"><ShoppingBag size={17} /></div>}
             <div>
               <Link to={"/products/" + product.slug} onClick={() => setOpen(false)}>{product.name}</Link>
+              {product.reason && <small>{product.reason}</small>}
               <strong>{formatVnd(product.priceVnd)}</strong>
               <div>
                 <Link to={"/products/" + product.slug} onClick={() => setOpen(false)}>Chi tiết</Link>

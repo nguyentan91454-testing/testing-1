@@ -353,7 +353,7 @@ export async function generateChatAnswer(input: {
   const preferenceContext = rememberedPreferences
     ? `\nTiêu chí mua sắm đã ghi nhận từ các tin cũ trong cùng phiên: ${rememberedPreferences}. Giữ các tiêu chí này khi khách hỏi tiếp, trừ khi khách thay đổi hoặc bỏ chúng.`
     : "";
-  const system = `${buildContext(input.policy, input.context)}\nDanh mục catalog của cửa hàng (mã và tên):\n${catalogContext}\nCác roomType hợp lệ để gọi calculate_lighting: ${roomTypes.map(({ roomType }) => roomType).join(", ") || "chưa có cấu hình"}.${preferenceContext}`;
+  const system = `${buildContext(input.policy, input.context)}\nDanh mục catalog của cửa hàng (mã và tên):\n${catalogContext}\nCác roomType hợp lệ để gọi calculate_lighting: ${(roomTypes ?? []).map(({ roomType }) => roomType).join(", ") || "chưa có cấu hình"}.${preferenceContext}`;
   let toolCallCount = 0;
   for (let turn = 0; turn < 5; turn += 1) {
     const estimatedInput = Math.ceil((system.length + contents.reduce((size, item) => size + JSON.stringify(item).length, 0)) / 3.5);

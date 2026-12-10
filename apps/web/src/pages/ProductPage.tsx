@@ -15,7 +15,7 @@ export function ProductPage() {
   const [imageIndex,setImageIndex]=useState(0);
   const queryClient = useQueryClient();
   const query = useQuery({ queryKey: ["product", slug], queryFn: () => api.product(slug) });
-  const related = useQuery({ queryKey:["related-products",slug],enabled:!!query.data,queryFn:()=>api.products(new URLSearchParams({category:query.data?.categories?.[0]?.category.slug??"",limit:"8",sort:"newest"})) });
+  const recommendations = useQuery({ queryKey: ["recommendations", slug], enabled: !!query.data, queryFn: () => api.recommendations(slug, 4) });
   useEffect(()=>{setVariantIndex(0);setImageIndex(0);},[slug]);
   const add = useMutation({ mutationFn: (variantId: string) => api.addCartItem(variantId, 1), onSuccess: (cart) => queryClient.setQueryData(["cart"], cart) });
   if (query.isLoading) return <div className="wrap page-pending"><div className="product-skeleton detail-skeleton"/><span>Đang tải thông tin sản phẩm...</span></div>;
@@ -41,7 +41,7 @@ export function ProductPage() {
     </div>
     <section className="spec-section"><div><span className="eyebrow">THÔNG TIN SẢN PHẨM</span><h2>Chi tiết làm nên khác biệt.</h2></div><dl>{product.attributes?.map((item) => <div key={item.attribute.key}><dt>{item.attribute.label}</dt><dd>{String(item.value)}{item.attribute.unit ? ` ${item.attribute.unit}` : ""}</dd></div>)}{product.categories?.length ? <div><dt>Danh mục</dt><dd>{product.categories.map((item) => item.category.name).join(", ")}</dd></div> : null}{product.spaces?.length ? <div><dt>Không gian phù hợp</dt><dd>{product.spaces.map((item) => item.space.name).join(", ")}</dd></div> : null}</dl></section>
     <ProductReviewSection key={slug} slug={slug}/>
-    {(related.data?.length??0)>1&&<section className="related-products"><div className="section-heading"><div><span className="eyebrow">CÙNG DANH MỤC</span><h2>Có thể bạn cũng thích.</h2></div><Link to={`/products?category=${product.categories?.[0]?.category.slug??""}`} className="text-link">Xem tất cả <ArrowRight size={14}/></Link></div><ProductGrid products={(related.data??[]).filter(item=>item.id!==product.id).slice(0,4)}/></section>}
+    {(recommendations.data?.products.length ?? 0) > 0 && <section className="related-products"><div className="section-heading"><div><span className="eyebrow">GỢI Ý THEO NGỮ CẢNH</span><h2>Có thể phối cùng không gian.</h2></div><span className="recommendation-reason">{recommendations.data?.products[0]?.reason ?? ""}</span></div><ProductGrid products={recommendations.data?.products ?? []}/></section>}
   </div>;
 }
 

@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../../lib/prisma.js";
 import { calculateLighting } from "../lighting/lighting.service.js";
+import { recommendProducts } from "../recommendations/recommendation.service.js";
 
 export type ChatToolContext = {
   sessionId: string;
@@ -185,32 +186,17 @@ export async function executeChatTool(name: string, rawArgs: unknown, context: C
     case "recommend_products": {
       const input = toolSchemas.recommend_products.parse(rawArgs);
       if (!input.productSlug && !input.space && !input.style) return { needsContext: true, message: "Cần biết sản phẩm, không gian hoặc phong cách để tạo gợi ý phù hợp." };
-      const source = input.productSlug ? await prisma.product.findFirst({ where: { slug: input.productSlug, status: "ACTIVE", isActive: true }, select: { id: true, categories: { select: { categoryId: true } }, spaces: { select: { spaceId: true } }, styles: { select: { styleId: true } }, attributes: { select: { attribute: { select: { key: true } }, value: true } } } }) : null;
-      const similar = source ? await prisma.itemSimilarity.findMany({ where: { productId: source.id, similar: { status: "ACTIVE", isActive: true, variants: { some: { isAvailable: true, stockQty: { gt: 0 } } } } }, orderBy: { score: "desc" }, take: input.limit, select: { score: true, source: true, similar: { select: productSummary } } }) : [];
-      if (similar.length) return { products: similar.map((item) => ({ ...compactProduct(item.similar), recommendationScore: item.score, recommendationSource: item.source })) };
-      const rawTags = source?.attributes.find(({ attribute }) => attribute.key === "companion_tags")?.value;
-      const sourceTags = new Set(Array.isArray(rawTags) ? rawTags.filter((tag): tag is string => typeof tag === "string") : []);
-      const products = await prisma.product.findMany({
-        where: {
-          status: "ACTIVE", isActive: true,
-          variants: { some: { isAvailable: true, stockQty: { gt: 0 } } },
-          ...(source ? { id: { not: source.id }, OR: [
-            ...(source.categories.length ? [{ categories: { some: { categoryId: { in: source.categories.map((item) => item.categoryId) } } } }] : []),
-            ...(source.spaces.length ? [{ spaces: { some: { spaceId: { in: source.spaces.map((item) => item.spaceId) } } } }] : []),
-            ...(source.styles.length ? [{ styles: { some: { styleId: { in: source.styles.map((item) => item.styleId) } } } }] : []),
-            ...[...sourceTags].map((tag) => ({ attributes: { some: { attribute: { key: "companion_tags" }, value: { array_contains: [tag] } } } })),
-          ] } : {}),
-          ...(input.space ? { spaces: { some: { space: { slug: input.space } } } } : {}),
-          ...(input.style ? { styles: { some: { style: { slug: input.style } } } } : {}),
-        },
-        select: productSummary, orderBy: { minPriceVnd: "asc" }, take: Math.max(input.limit * 5, 15),
+      const source = input.productSlug ? await prisma.product.findFirst({ where: { slug: input.productSlug, status: "ACTIVE", isActive: true }, select: { id: true, attributes: { select: { attribute: { select: { key: true } }, value: true } } } }) : null;
+      const result = await recommendProducts({ ...(source ? { sourceProductId: source.id } : {}), ...(input.space ? { space: input.space } : {}), ...(input.style ? { style: input.style } : {}), limit: input.limit });
+      const sourceTags = new Set<string>(Array.isArray(source?.attributes.find(({ attribute }) => attribute.key === "companion_tags")?.value)
+        ? (source?.attributes.find(({ attribute }) => attribute.key === "companion_tags")?.value as unknown[]).filter((tag): tag is string => typeof tag === "string")
+        : []);
+      const hasCompanionTags = sourceTags.size > 0 && result.products.some((product) => {
+        const attributes = product.attributes as Array<{ attribute: { key: string }; value: unknown }> | undefined;
+        const value = attributes?.find(({ attribute }) => attribute.key === "companion_tags")?.value;
+        return Array.isArray(value) && value.some((tag) => typeof tag === "string" && sourceTags.has(tag));
       });
-      const overlap = (product: typeof products[number]) => {
-        const value = product.attributes.find(({ attribute }) => attribute.key === "companion_tags")?.value;
-        return Array.isArray(value) ? value.filter((tag) => typeof tag === "string" && sourceTags.has(tag)).length : 0;
-      };
-      const ranked = [...products].sort((left, right) => overlap(right) - overlap(left));
-      return { products: ranked.slice(0, input.limit).map(compactProduct), method: ranked.some((product) => overlap(product) > 0) ? "companion_tags" : "catalog_fallback" };
+      return { products: result.products.map((product) => compactProduct(product as never)), method: hasCompanionTags ? "companion_tags" : result.algorithm.toLowerCase(), algorithm: result.algorithm };
     }
     case "get_order_status": {
       const input = toolSchemas.get_order_status.parse(rawArgs);

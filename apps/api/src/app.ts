@@ -21,6 +21,7 @@ import { lightingRouter } from "./modules/lighting/lighting.routes.js";
 import { chatRouter } from "./modules/chatbot/chat.routes.js";
 import { taxonomyRouter } from "./modules/catalog/taxonomy.routes.js";
 import { ghnWebhookRouter } from "./modules/shipping/ghn-webhook.routes.js";
+import { recommendationRouter } from "./modules/recommendations/recommendation.routes.js";
 
 export const app = express();
 
@@ -46,6 +47,7 @@ app.use(rateLimit({ windowMs: 60_000, limit: 100, standardHeaders: "draft-8", le
 if (env.NODE_ENV === "development") app.use("/api/docs", apiDocsRouter);
 app.use("/api/v1/health", healthRouter);
 app.use("/api/v1/products", catalogRouter);
+app.use("/api/v1/recommendations", recommendationRouter);
 app.use("/api/v1", taxonomyRouter);
 app.use("/api/v1/lighting", lightingRouter);
 app.use("/api/v1/chat", chatRouter);
