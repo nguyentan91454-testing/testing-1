@@ -8,6 +8,7 @@ const { prismaMock, aiEnv } = vi.hoisted(() => ({
   aiEnv: {
     AI_PROVIDER: "mock",
     GROQ_API_KEY: "",
+    OPENAI_API_KEY: "",
     GROQ_MODEL: "openai/gpt-oss-120b",
     GROQ_FALLBACK_MODELS: [],
   },
@@ -33,6 +34,7 @@ vi.mock("../../config/env.js", async (importOriginal) => {
     ...config.env,
     get AI_PROVIDER() { return aiEnv.AI_PROVIDER; },
     get GROQ_API_KEY() { return aiEnv.GROQ_API_KEY; },
+    get OPENAI_API_KEY() { return aiEnv.OPENAI_API_KEY; },
     GROQ_MODEL: aiEnv.GROQ_MODEL,
     GROQ_FALLBACK_MODELS: aiEnv.GROQ_FALLBACK_MODELS,
   } };
@@ -95,7 +97,29 @@ beforeEach(() => {
 afterEach(() => {
   aiEnv.AI_PROVIDER = "mock";
   aiEnv.GROQ_API_KEY = "";
+  aiEnv.OPENAI_API_KEY = "";
   vi.unstubAllGlobals();
+});
+
+describe("audio transcription endpoint", () => {
+  it("requests Vietnamese transcription with shopping context", async () => {
+    aiEnv.OPENAI_API_KEY = "test-openai-key";
+    const realFetch = globalThis.fetch;
+    const providerFetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ text: "Đèn phòng khách" }), { status: 200 }));
+    vi.stubGlobal("fetch", providerFetch);
+    const audio = new FormData();
+    audio.append("audio", new Blob(["test audio"], { type: "audio/webm" }), "recording.webm");
+
+    const response = await realFetch(`${baseUrl}/chat/transcribe`, { method: "POST", body: audio });
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({ data: { text: "Đèn phòng khách" } });
+    const [url, request] = providerFetch.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://api.openai.com/v1/audio/transcriptions");
+    const form = request.body as FormData;
+    expect(form.get("language")).toBe("vi");
+    expect(form.get("prompt")).toContain("Tiếng Việt có dấu");
+    expect(form.get("file")).toBeInstanceOf(Blob);
+  });
 });
 
 describe("chat message endpoint", () => {

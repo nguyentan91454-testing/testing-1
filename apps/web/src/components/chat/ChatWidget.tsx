@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, Check, Mic, MessageCircle, RotateCcw, Send, ShoppingBag, Square, ThumbsDown, ThumbsUp, X } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -16,6 +16,40 @@ const suggestions = [
   "Phòng 20m² cần bao nhiêu lumen?",
 ];
 const welcomeMessage = "Chào bạn, mình có thể giúp tìm sản phẩm, so sánh lựa chọn, tư vấn không gian, tra đơn hàng hoặc giải đáp chính sách cửa hàng.";
+
+function formatChatInline(text: string): ReactNode[] {
+  const parts: ReactNode[] = [];
+  const pattern = /!\[([^\]]*)\]\([^\s)]*\)|\[([^\]]+)\]\(([^\s)]+)\)|\*\*(.+?)\*\*|__(.+?)__/g;
+  let lastIndex = 0;
+  for (const match of text.matchAll(pattern)) {
+    const index = match.index;
+    parts.push(text.slice(lastIndex, index));
+    if (match[2]) {
+      const url = match[3];
+      const safeUrl = /^(https?:\/\/|\/(?!\/)|#)/i.test(url);
+      parts.push(safeUrl ? <a key={index} href={url} target={/^https?:/i.test(url) ? "_blank" : undefined} rel={/^https?:/i.test(url) ? "noopener noreferrer" : undefined}>{match[2]}</a> : match[2]);
+    } else if (match[4] || match[5]) {
+      parts.push(<strong key={index}>{match[4] || match[5]}</strong>);
+    }
+    lastIndex = index + match[0].length;
+  }
+  parts.push(text.slice(lastIndex));
+  return parts;
+}
+
+function ChatAnswer({ text }: { text: string }) {
+  return <div className="chat-bubble assistant chat-answer">{text.split(/\r?\n/).map((line, index) => {
+    const heading = line.match(/^\s*#{1,6}\s+(.+)$/);
+    const listItem = line.match(/^\s*(?:[-*+]\s+|\d+[.)]\s+)(.*)$/);
+    const content = heading?.[1] ?? listItem?.[1] ?? line;
+    if (/^\s*!\[[^\]]*\]\([^)]*\)\s*$/.test(content)) return null;
+    if (!content.trim()) return <div className="chat-answer-gap" key={index} />;
+    return <div className={listItem ? "chat-answer-item" : undefined} key={index}>
+      {listItem && <span aria-hidden="true">•</span>}
+      <span>{heading ? <strong>{formatChatInline(content)}</strong> : formatChatInline(content)}</span>
+    </div>;
+  })}</div>;
+}
 
 export function ChatWidget() {
   const [open, setOpen] = useState(false);
@@ -159,7 +193,7 @@ export function ChatWidget() {
       </header>
       <div className="chat-messages">
         {messages.map((message, index) => <div className={"chat-message " + message.role} key={message.id ?? message.role + "-" + index}>
-          <p className={"chat-bubble " + message.role}>{message.text}</p>
+          {message.role === "assistant" ? <ChatAnswer text={message.text} /> : <p className="chat-bubble user">{message.text}</p>}
           {message.products?.length ? <div className="chat-product-list">{message.products.map((product) => <article className="chat-product-card" key={product.id}>
             {product.image ? <img src={product.image.url} alt={product.image.alt} /> : <div className="chat-product-placeholder"><ShoppingBag size={17} /></div>}
             <div>

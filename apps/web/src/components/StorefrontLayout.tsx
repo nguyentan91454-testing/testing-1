@@ -2,7 +2,7 @@ import { CustomerAvatar } from "./CustomerAvatar";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, ChevronDown, Compass, Heart, Lightbulb, LogOut, Menu, PackageSearch, Search, ShoppingBag, UserRound, X } from "lucide-react";
+import { ArrowRight, ChevronDown, Compass, Heart, Lightbulb, LogOut, Menu, Mic, PackageSearch, Search, ShoppingBag, Square, UserRound, X } from "lucide-react";
 import { api } from "../lib/api";
 import { ChatWidget } from "./chat/ChatWidget";
 import { ThemeToggle } from "./ThemeToggle";
@@ -12,6 +12,10 @@ export function StorefrontLayout() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [searchText, setSearchText] = useState("");
+  const [searchRecording, setSearchRecording] = useState(false);
+  const [searchTranscribing, setSearchTranscribing] = useState(false);
+  const [searchVoiceMessage, setSearchVoiceMessage] = useState("");
+  const searchRecorderRef = useRef<MediaRecorder | null>(null);
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const location = useLocation();
@@ -57,6 +61,60 @@ export function StorefrontLayout() {
     setMenuOpen(false);
   }
 
+  async function toggleSearchRecording() {
+    setSearchVoiceMessage("");
+    if (searchRecording) {
+      searchRecorderRef.current?.stop();
+      setSearchRecording(false);
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setSearchVoiceMessage("Trình duyệt này chưa hỗ trợ ghi âm.");
+      return;
+    }
+
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      setSearchVoiceMessage("Hãy cấp quyền sử dụng micro cho trang trong cài đặt trình duyệt.");
+      return;
+    }
+
+    const mimeType = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm", "audio/ogg;codecs=opus"]
+      .find((type) => MediaRecorder.isTypeSupported(type));
+    const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+    searchRecorderRef.current = recorder;
+    const chunks: BlobPart[] = [];
+    recorder.ondataavailable = (event) => { if (event.data.size > 0) chunks.push(event.data); };
+    recorder.onerror = () => {
+      stream.getTracks().forEach((track) => track.stop());
+      setSearchRecording(false);
+      setSearchVoiceMessage("Có lỗi khi ghi âm. Vui lòng thử lại.");
+    };
+    recorder.onstop = async () => {
+      stream.getTracks().forEach((track) => track.stop());
+      searchRecorderRef.current = null;
+      const audio = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+      if (!audio.size) {
+        setSearchVoiceMessage("Bản ghi âm trống. Hãy nói gần micro rồi thử lại.");
+        return;
+      }
+      const extension = audio.type.includes("mp4") ? "m4a" : audio.type.includes("ogg") ? "ogg" : "webm";
+      setSearchTranscribing(true);
+      try {
+        const result = await api.transcribeChatAudio(new File([audio], "search." + extension, { type: audio.type }));
+        setSearchText((current) => (current ? current.trimEnd() + " " : "") + result.text);
+      } catch (error) {
+        setSearchVoiceMessage(error instanceof Error ? error.message : "Không thể nhận dạng giọng nói. Vui lòng thử lại.");
+      } finally {
+        setSearchTranscribing(false);
+      }
+    };
+    recorder.start();
+    setSearchRecording(true);
+  }
+
   return (
     <FavoritesProvider customerId={customer.data?.id} authPending={customer.isPending}>
       <header className="site-header">
@@ -66,7 +124,11 @@ export function StorefrontLayout() {
           <form className="header-search" onSubmit={search} role="search">
             <Search size={18} aria-hidden="true" />
             <input value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder="Tìm đèn, không gian, phong cách..." aria-label="Tìm sản phẩm" />
+            <button type="button" className={"search-voice-button" + (searchRecording ? " is-recording" : "")} onClick={toggleSearchRecording} disabled={searchTranscribing} aria-label={searchRecording ? "Dừng ghi âm tìm kiếm" : "Tìm kiếm bằng giọng nói"} aria-pressed={searchRecording} title={searchRecording ? "Dừng ghi âm" : searchTranscribing ? "Đang nhận dạng giọng nói" : "Tìm kiếm bằng giọng nói"}>{searchRecording ? <Square size={16} /> : <Mic size={17} />}</button>
             <button type="submit" className="search-submit" aria-label="Tìm kiếm"><ArrowRight size={17} /></button>
+            {searchVoiceMessage && <span className="header-search-feedback" role="alert">{searchVoiceMessage}</span>}
+            {searchRecording && <span className="header-search-feedback" role="status">Đang ghi âm. Nhấn micro để kết thúc.</span>}
+            {searchTranscribing && <span className="header-search-feedback" role="status">Đang nhận dạng giọng nói…</span>}
           </form>
           <div className="header-actions">
             <Link className="header-text-link" to="/products">Khám phá</Link>

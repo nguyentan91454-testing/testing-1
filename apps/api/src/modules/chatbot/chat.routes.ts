@@ -6,6 +6,7 @@ import { z } from "zod";
 import { env } from "../../config/env.js";
 import { optionalCustomer } from "../../http/customer-auth.js";
 import { HttpError } from "../../http/errors.js";
+import { logger } from "../../lib/logger.js";
 import { prisma } from "../../lib/prisma.js";
 import { publicCatalogImageUrl } from "../catalog/catalog-image.js";
 import { containsPromptInjection, refusalText } from "./chatbot.prompts.js";
@@ -65,6 +66,7 @@ chatRouter.post("/transcribe", transcriptionLimiter, (request, response, next) =
     form.append("file", new Blob([new Uint8Array(audio.buffer)], { type: audio.mimetype }), audio.originalname);
     form.append("model", "gpt-4o-mini-transcribe");
     form.append("language", "vi");
+    form.append("prompt", "Tiếng Việt có dấu. Khách hàng tìm kiếm sản phẩm hoặc hỏi tư vấn mua sắm tại Konyappi Shop.");
     form.append("response_format", "json");
     const transcriptionResponse = await fetch("https://api.openai.com/v1/audio/transcriptions", {
       method: "POST",
@@ -73,6 +75,15 @@ chatRouter.post("/transcribe", transcriptionLimiter, (request, response, next) =
       signal: AbortSignal.timeout(60_000),
     });
     if (!transcriptionResponse.ok) {
+      const payload = await transcriptionResponse.json().catch(() => null) as {
+        error?: { code?: unknown; type?: unknown; message?: unknown };
+      } | null;
+      logger.error({
+        status: transcriptionResponse.status,
+        code: typeof payload?.error?.code === "string" ? payload.error.code : undefined,
+        type: typeof payload?.error?.type === "string" ? payload.error.type : undefined,
+        message: typeof payload?.error?.message === "string" ? payload.error.message.slice(0, 300) : undefined,
+      }, "OpenAI transcription request failed");
       throw new HttpError(502, "Không thể nhận dạng bản ghi âm. Vui lòng thử lại.", "TRANSCRIPTION_FAILED");
     }
     const result = z.object({ text: z.string().trim().min(1).max(500) }).safeParse(await transcriptionResponse.json());
