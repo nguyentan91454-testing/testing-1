@@ -1,15 +1,58 @@
 import { Prisma } from "@prisma/client";
 import { Router } from "express";
+import multer from "multer";
 import { z } from "zod";
 import { HttpError } from "../../http/errors.js";
 import { prisma } from "../../lib/prisma.js";
 import { recordAdminChange } from "./admin-audit.js";
+import { isSupportedProductImage, productImageUploadLimit, removeProductImage, saveProductImage } from "../catalog/product-image-storage.js";
 
 const pageSchema = z.object({ page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(20) });
 const slugSchema = z.string().trim().min(2).max(160).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 const productSelect = { id: true, slug: true, name: true, description: true, status: true, isActive: true, minPriceVnd: true, warrantyMonths: true, brandId: true, createdAt: true, updatedAt: true } satisfies Prisma.ProductSelect;
 
 export const adminCatalogRouter = Router();
+
+const receiveProductImage = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: productImageUploadLimit(), files: 1 },
+  fileFilter: (_request, file, callback) => {
+    const supported = isSupportedProductImage(file.mimetype);
+    if (!supported) { callback(new Error("Unsupported product image")); return; }
+    callback(null, true);
+  },
+}).single("image");
+
+adminCatalogRouter.post("/products/:productId/images/upload", (request, response, next) => {
+  receiveProductImage(request, response, (error) => {
+    if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") { next(new HttpError(400, "Ảnh sản phẩm không được quá 8 MB.", "PRODUCT_IMAGE_TOO_LARGE")); return; }
+    if (error) { next(new HttpError(400, "Chỉ nhận ảnh JPEG, PNG hoặc WebP.", "PRODUCT_IMAGE_INVALID")); return; }
+    next();
+  });
+}, async (request, response, next) => {
+  let saved: Awaited<ReturnType<typeof saveProductImage>> | undefined;
+  try {
+    const { productId } = z.object({ productId: z.uuid() }).parse(request.params);
+    const input = z.object({ alt: z.string().trim().min(1).max(300), sortOrder: z.coerce.number().int().min(0).default(0) }).parse(request.body);
+    const file = request.file;
+    if (!file) throw new HttpError(400, "Hãy chọn ảnh sản phẩm từ máy.", "PRODUCT_IMAGE_REQUIRED");
+    try { saved = await saveProductImage(file.buffer, file.mimetype); }
+    catch (error) {
+      if (error instanceof Error && error.message.startsWith("Ảnh phải là")) throw new HttpError(400, error.message, "PRODUCT_IMAGE_INVALID");
+      throw new HttpError(503, "Chưa thể lưu ảnh sản phẩm. Vui lòng thử lại.", "PRODUCT_IMAGE_STORAGE_UNAVAILABLE");
+    }
+    const image = await prisma.$transaction(async (tx) => {
+      if (!await tx.product.findUnique({ where: { id: productId }, select: { id: true } })) throw new HttpError(404, "Product not found", "PRODUCT_NOT_FOUND");
+      const created = await tx.productImage.create({ data: { productId, url: saved!.url, alt: input.alt, sortOrder: input.sortOrder, kind: "product" } });
+      await recordAdminChange(tx, { adminId: request.admin!.id, action: "PRODUCT_IMAGE_CREATED", entity: "ProductImage", entityId: created.id, after: { productId, url: created.url, sortOrder: created.sortOrder } });
+      return created;
+    });
+    response.status(201).json({ success: true, data: image });
+  } catch (error) {
+    if (saved) await saved.remove().catch(() => undefined);
+    next(error);
+  }
+});
 
 adminCatalogRouter.get("/attribute-definitions", async (_request, response, next) => {
   try {
@@ -176,6 +219,56 @@ adminCatalogRouter.delete("/products/:productId", async (request, response, next
       return archived;
     });
     response.json({ success: true, data: product });
+  } catch (error) { next(error); }
+});
+
+adminCatalogRouter.delete("/products/:productId/permanent", async (request, response, next) => {
+  try {
+    const { productId } = z.object({ productId: z.string().uuid() }).parse(request.params);
+    const imageUrls = await prisma.$transaction(async (tx) => {
+      const product = await tx.product.findUnique({ where: { id: productId }, select: productSelect });
+      if (!product) throw new HttpError(404, "Không tìm thấy sản phẩm.", "PRODUCT_NOT_FOUND");
+      if (await tx.orderItem.count({ where: { variant: { productId } } })) {
+        throw new HttpError(409, "Không thể xóa hoàn toàn vì sản phẩm đã có trong đơn hàng.", "PRODUCT_HAS_ORDERS");
+      }
+      if (await tx.cartItem.count({ where: { variant: { productId } } })) {
+        throw new HttpError(409, "Không thể xóa hoàn toàn vì sản phẩm đang có trong giỏ hàng.", "PRODUCT_IN_CART");
+      }
+      if (await tx.bundleItem.count({ where: { OR: [{ productId }, { variant: { productId } }] } })) {
+        throw new HttpError(409, "Không thể xóa hoàn toàn vì sản phẩm đang thuộc một bộ sản phẩm.", "PRODUCT_IN_BUNDLE");
+      }
+      const images = await tx.productImage.findMany({ where: { productId }, select: { url: true } });
+      await tx.product.delete({ where: { id: productId } });
+      await recordAdminChange(tx, { adminId: request.admin!.id, action: "PRODUCT_DELETED", entity: "Product", entityId: productId, before: { slug: product.slug, name: product.name, status: product.status } });
+      return images.map((image) => image.url);
+    });
+    await Promise.allSettled(imageUrls.map(removeProductImage));
+    response.json({ success: true });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") {
+      next(new HttpError(409, "Không thể xóa hoàn toàn vì sản phẩm đang được sử dụng trong đơn hàng, giỏ hàng hoặc bộ sản phẩm.", "PRODUCT_IN_USE"));
+      return;
+    }
+    next(error);
+  }
+});
+
+adminCatalogRouter.put("/products/:productId/taxonomy", async (request, response, next) => {
+  try {
+    const { productId } = z.object({ productId: z.string().uuid() }).parse(request.params);
+    const input = z.object({ spaceIds: z.array(z.string().uuid()).max(30).default([]), styleIds: z.array(z.string().uuid()).max(30).default([]) }).parse(request.body);
+    const result = await prisma.$transaction(async (tx) => {
+      if (!await tx.product.findUnique({ where: { id: productId }, select: { id: true } })) throw new HttpError(404, "Product not found", "PRODUCT_NOT_FOUND");
+      await tx.productSpace.deleteMany({ where: { productId } });
+      await tx.productStyle.deleteMany({ where: { productId } });
+      const spaceIds = [...new Set(input.spaceIds)];
+      const styleIds = [...new Set(input.styleIds)];
+      if (spaceIds.length) await tx.productSpace.createMany({ data: spaceIds.map((spaceId) => ({ productId, spaceId })) });
+      if (styleIds.length) await tx.productStyle.createMany({ data: styleIds.map((styleId) => ({ productId, styleId })) });
+      await recordAdminChange(tx, { adminId: request.admin!.id, action: "PRODUCT_TAXONOMY_UPDATED", entity: "Product", entityId: productId, after: { spaceIds, styleIds } });
+      return { spaceIds, styleIds };
+    });
+    response.json({ success: true, data: result });
   } catch (error) { next(error); }
 });
 
@@ -413,7 +506,7 @@ adminCatalogRouter.delete("/option-values/:valueId", async (request, response, n
 });
 
 const imageFields = {
-  url: z.string().url().refine((value) => /^https?:\/\//i.test(value)),
+  url: z.string().trim().min(1).refine((value) => /^(?:https?:\/\/|\/api\/v1\/catalog-images\/|\/images\/)/i.test(value), "Image URL must be an http(s) or catalog image path"),
   alt: z.string().trim().min(1).max(300),
   width: z.number().int().positive().nullable().optional(),
   height: z.number().int().positive().nullable().optional(),

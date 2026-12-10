@@ -22,6 +22,7 @@ import { chatRouter } from "./modules/chatbot/chat.routes.js";
 import { taxonomyRouter } from "./modules/catalog/taxonomy.routes.js";
 import { ghnWebhookRouter } from "./modules/shipping/ghn-webhook.routes.js";
 import { recommendationRouter } from "./modules/recommendations/recommendation.routes.js";
+import { readProductImage } from "./modules/catalog/product-image-storage.js";
 
 export const app = express();
 
@@ -47,6 +48,14 @@ app.use(rateLimit({ windowMs: 60_000, limit: 100, standardHeaders: "draft-8", le
 if (env.NODE_ENV === "development") app.use("/api/docs", apiDocsRouter);
 app.use("/api/v1/health", healthRouter);
 app.use("/api/v1/products", catalogRouter);
+app.get("/api/v1/catalog-images/:filename", async (request, response, next) => {
+  try {
+    const image = await readProductImage(request.params.filename);
+    if (!image) { response.status(404).end(); return; }
+    response.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    response.type(image.contentType).send(image.bytes);
+  } catch (error) { next(error); }
+});
 app.use("/api/v1/recommendations", recommendationRouter);
 app.use("/api/v1", taxonomyRouter);
 app.use("/api/v1/lighting", lightingRouter);
