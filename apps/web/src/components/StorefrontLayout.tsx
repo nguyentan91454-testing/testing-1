@@ -18,7 +18,6 @@ export function StorefrontLayout() {
   const [searchTranscribing, setSearchTranscribing] = useState(false);
   const [searchVoiceMessage, setSearchVoiceMessage] = useState("");
   const searchRecorderRef = useRef<MediaRecorder | null>(null);
-  const categoryNavRef = useRef<HTMLElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const accountButtonRef = useRef<HTMLButtonElement>(null);
   const accountMenuRef = useRef<HTMLDivElement>(null);
@@ -34,7 +33,6 @@ export function StorefrontLayout() {
   const catalogParams = new URLSearchParams(location.search);
   const category = onCatalog ? catalogParams.get("category") : null;
   const searchQuery = onCatalog ? catalogParams.get("q") ?? "" : "";
-  const allCategoriesSelected = onCatalog && !category && !searchQuery && !catalogParams.has("space") && !catalogParams.has("style");
   const categoryItems = categories.data ?? [];
   const featuredCategories = [
     ...categoryItems.filter((item) => !item.parentId),
@@ -75,17 +73,6 @@ export function StorefrontLayout() {
   }, [location.pathname, location.search, location.hash]);
 
   useEffect(() => setSearchText(searchQuery), [location.pathname, searchQuery]);
-
-  useEffect(() => {
-    const nav = categoryNavRef.current;
-    const selected = nav?.querySelector<HTMLAnchorElement>("[aria-current]");
-    if (!nav || !selected) return;
-    const navBounds = nav.getBoundingClientRect();
-    const itemBounds = selected.getBoundingClientRect();
-    if (itemBounds.left < navBounds.left || itemBounds.right > navBounds.right) {
-      nav.scrollTo({ left: nav.scrollLeft + itemBounds.left - navBounds.left - 16, behavior: "instant" });
-    }
-  }, [category, allCategoriesSelected, categories.data]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -196,13 +183,6 @@ export function StorefrontLayout() {
             ) : <Link className="customer-account-link" to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} aria-label="Đăng nhập" title="Đăng nhập"><UserRound size={21} aria-hidden="true" /></Link>}
           </div>
         </div>
-        <nav className="store-nav wrap" ref={categoryNavRef} aria-label="Danh mục và lối tắt">
-          <Link to="/products" aria-current={allCategoriesSelected ? "page" : undefined}>Tất cả sản phẩm</Link>
-          {featuredCategories.map((item) => <Link key={item.id} to={`/products?category=${item.slug}`} aria-current={category === item.slug ? "page" : undefined}>{categoryLabel(item)}</Link>)}
-          <Link className="store-nav-utility" to="/#spaces"><Compass size={16} aria-hidden="true" /> Theo phòng</Link>
-          <Link to="/#lighting"><Lightbulb size={16} aria-hidden="true" /> Tư vấn ánh sáng</Link>
-          <Link to={ordersHref}><PackageSearch size={16} aria-hidden="true" /> Đơn mua</Link>
-        </nav>
       </header>
       <aside className={`store-sidebar ${menuOpen ? "is-open" : ""}`} id="store-menu" aria-label="Menu cửa hàng">
         <div className="store-sidebar-scroll">
