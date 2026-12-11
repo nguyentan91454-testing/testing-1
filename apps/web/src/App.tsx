@@ -38,7 +38,10 @@ function HashScrollManager() {
     const scrollToTarget = () => {
       const target = document.getElementById(targetId);
       if (!target) return false;
-      frame = requestAnimationFrame(() => target.scrollIntoView({ behavior: "smooth", block: "start" }));
+      frame = requestAnimationFrame(() => target.scrollIntoView({
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+        block: "start",
+      }));
       return true;
     };
 

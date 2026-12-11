@@ -1,89 +1,180 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Search, SlidersHorizontal, X } from "lucide-react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useSearchParams } from "react-router-dom";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, SlidersHorizontal, X } from "lucide-react";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
-import { ProductGrid } from "../components/ProductGrid";
+import { categoryLabel } from "../lib/catalog-labels";
+import { formatVnd } from "../lib/format";
+import { ProductFeedState, ProductGrid, ProductSkeleton } from "../components/ProductGrid";
 import { usePageMeta } from "../hooks/usePageMeta";
 
-const categoryLabels = new Map([
-  ["den-ban", "Đèn bàn / Table Lamps"],
-  ["den-op-tran", "Đèn ốp trần / Flush Mount Ceiling Lights"],
-  ["den-tha", "Đèn thả / Pendant Lights"],
-  ["home-appliances", "Thiết bị gia dụng / Home Appliances"],
-  ["home-decor", "Đồ trang trí nhà cửa / Home Decor"],
-  ["kitchen-appliances", "Thiết bị nhà bếp / Kitchen Appliances"],
-  ["tabletop-decor", "Đồ trang trí bàn và kệ / Tabletop & Shelf Decor"],
-  ["air-care", "Thiết bị phòng khách và chăm sóc không khí / Living & Air Care"],
-  ["wall-decor", "Tranh treo tường và gương / Wall Art & Mirrors"],
-  ["home-textiles", "Đồ vải gia đình / Home Textiles"],
-  ["laundry-utility", "Thiết bị giặt giũ và tiện ích / Laundry & Utility"],
-  ["aromatherapy-greenery", "Hương thơm và cây xanh / Aromatherapy & Greenery"],
-  ["accent-furniture", "Nội thất tạo điểm nhấn / Accent Furniture"],
-]);
+const numericFilters = {
+  minPrice: ["Giá từ (₫)", "100000"],
+  maxPrice: ["Giá đến (₫)", "100000"],
+  maxPower: ["Công suất tối đa (W)", "1"],
+  minCapacity: ["Dung tích từ (L)", "0.1"],
+  minCoverage: ["Diện tích áp dụng từ (m²)", "1"],
+  minLumens: ["Quang thông từ (lm)", "100"],
+  maxLumens: ["Quang thông đến (lm)", "100"],
+} as const;
 
 export function ProductsPage() {
-  usePageMeta("Đồ gia dụng và trang trí", "Khám phá đồ gia dụng và trang trí theo danh mục, không gian, phong cách và khoảng giá.");
+  usePageMeta("Danh mục sản phẩm", "Khám phá đồ gia dụng, đèn và đồ trang trí theo danh mục, không gian, phong cách và khoảng giá.");
   const [searchParams, setSearchParams] = useSearchParams();
-  const [searchText, setSearchText] = useState(searchParams.get("q") ?? "");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filterTrigger = useRef<HTMLButtonElement>(null);
+  const resultsStart = useRef<HTMLDivElement>(null);
   const paramsKey = searchParams.toString();
   const products = useQuery({ queryKey: ["products", paramsKey], queryFn: () => api.catalog(new URLSearchParams(paramsKey)) });
   const categories = useQuery({ queryKey: ["categories"], queryFn: api.categories });
   const spaces = useQuery({ queryKey: ["spaces"], queryFn: api.spaces });
   const styles = useQuery({ queryKey: ["styles"], queryFn: api.styles });
-  const activeCount = useMemo(() => ["q", "category", "space", "style", "minPrice", "maxPrice", "minLumens", "maxLumens", "socket", "maxPower", "minCapacity", "minCoverage"].filter((key) => searchParams.has(key)).length, [paramsKey]);
+  const q = searchParams.get("q");
+  const category = categories.data?.find((item) => item.slug === searchParams.get("category"));
+  const activeFilters = [
+    ["category", category ? categoryLabel(category) : searchParams.get("category")],
+    ["space", spaces.data?.find((item) => item.slug === searchParams.get("space"))?.name ?? searchParams.get("space")],
+    ["style", styles.data?.find((item) => item.slug === searchParams.get("style"))?.name ?? searchParams.get("style")],
+    ...Object.entries(numericFilters).map(([key, [label]]) => {
+      const value = searchParams.get(key);
+      return [key, value && (key.endsWith("Price") ? `${label.split(" (")[0]} ${formatVnd(Number(value))}` : `${label} ${value}`)];
+    }),
+    ["socket", searchParams.get("socket") && `Đui ${searchParams.get("socket")}`],
+  ].filter((entry): entry is [string, string] => Boolean(entry[1]));
+  const total = products.data?.meta?.total ?? products.data?.data.length;
+  const page = products.data?.meta?.page ?? 1;
+  const totalPages = products.data?.meta?.totalPages ?? 1;
 
-  function update(key: string, value: string) {
+  function update(key: string, value: string, replace = false) {
     const next = new URLSearchParams(searchParams);
     if (value) next.set(key, value);
     else next.delete(key);
     if (key !== "page") next.delete("page");
-    setSearchParams(next);
+    setSearchParams(next, { replace, preventScrollReset: true });
   }
-  function submitSearch(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    update("q", searchText.trim());
-  }
+
   function clearFilters() {
-    setSearchParams(searchParams.get("q") ? { q: searchParams.get("q")! } : {});
-    setSearchText(searchParams.get("q") ?? "");
+    const next = new URLSearchParams(searchParams);
+    activeFilters.forEach(([key]) => next.delete(key));
+    next.delete("page");
+    setSearchParams(next, { preventScrollReset: true });
+  }
+
+  function closeFilters() {
+    setFiltersOpen(false);
+    filterTrigger.current?.focus();
+  }
+
+  useEffect(() => {
+    if (!filtersOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeFilters();
+    };
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [filtersOpen]);
+
+  function changePage(nextPage: number) {
+    update("page", String(nextPage));
+    resultsStart.current?.scrollIntoView({ block: "start", behavior: "instant" });
+  }
+
+  function numberFields(keys: (keyof typeof numericFilters)[]) {
+    return <div className="shop-number-fields">{keys.map((key) => (
+      <label key={key}>{numericFilters[key][0]}
+        <input type="number" min="0" step={numericFilters[key][1]} inputMode="decimal" value={searchParams.get(key) ?? ""} onChange={(event) => update(key, event.target.value, true)} />
+      </label>
+    ))}</div>;
   }
 
   return (
-    <div className="catalog-page wrap">
-      <div className="breadcrumbs"><a href="/">Trang chủ</a><span>/</span><span>Đồ gia dụng & trang trí</span></div>
-      <div className="catalog-title-row"><div><span className="eyebrow">Bộ sưu tập Konyappi Shop</span><h1>{searchParams.get("q") ? `Kết quả cho “${searchParams.get("q")}”` : "Đồ gia dụng & trang trí"}</h1><p>Khám phá các sản phẩm cho từng không gian trong nhà.</p></div><span className="catalog-count">{products.data?.meta?.total ?? products.data?.data.length ?? 0} sản phẩm</span></div>
-      <div className="catalog-toolbar"><form className="catalog-search" onSubmit={submitSearch}><Search size={17} /><input value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder="Tìm sản phẩm..." aria-label="Tìm sản phẩm"/>{searchText && <button type="button" className="bare-button" onClick={() => { setSearchText(""); update("q", ""); }} aria-label="Xóa từ khóa"><X size={16}/></button>}<button type="submit" className="button button-dark">Tìm</button></form><label className="sort-select">Sắp xếp<select value={searchParams.get("sort") ?? "newest"} onChange={(event) => update("sort", event.target.value)}><option value="newest">Mới nhất</option><option value="price_asc">Giá thấp đến cao</option><option value="price_desc">Giá cao đến thấp</option></select></label></div>
-      <div className="catalog-layout">
-        <aside className="filter-panel"><div className="filter-title"><strong><SlidersHorizontal size={16}/> Lọc sản phẩm</strong>{activeCount > 0 && <button className="bare-button" onClick={clearFilters}>Xóa lọc</button>}</div>
-          <FilterGroup title="Danh mục / Category">
-            {categories.data?.map((item) => (
-              <FilterOption
-                key={item.id}
-                label={categoryLabels.get(item.slug) ?? item.name}
-                value={item.slug}
-                current={searchParams.get("category")}
-                onSelect={(value) => update("category", value)}
-              />
-            ))}
+    <div className="catalog-page shop-catalog wrap">
+      <nav className="shop-breadcrumbs" aria-label="Đường dẫn"><Link to="/">Trang chủ</Link><ChevronRight size={14} aria-hidden="true" /><span aria-current="page">Sản phẩm</span></nav>
+      <header className="shop-catalog-heading">
+        <h1>{q ? `Kết quả cho “${q}”` : category ? categoryLabel(category) : "Tất cả sản phẩm"}</h1>
+        {q && <button type="button" className="shop-filter-pill" onClick={() => update("q", "")}>Xóa từ khóa <X size={15} aria-hidden="true" /></button>}
+      </header>
+      <div className="shop-results-bar" ref={resultsStart}>
+        <button type="button" ref={filterTrigger} className="shop-filter-trigger" aria-expanded={filtersOpen} aria-controls="shop-filters" onClick={() => setFiltersOpen(!filtersOpen)}>
+          {filtersOpen ? <X size={17} aria-hidden="true" /> : <SlidersHorizontal size={17} aria-hidden="true" />}
+          {filtersOpen ? "Đóng lọc" : "Bộ lọc"} {activeFilters.length > 0 && <span>{activeFilters.length}</span>}
+        </button>
+        <span className="shop-results-count" role="status">{total === undefined ? (products.isPending ? "Đang tải…" : "Sản phẩm") : `${total} sản phẩm`}</span>
+        <label className="shop-sort"><span>Sắp xếp</span><select value={searchParams.get("sort") ?? "newest"} onChange={(event) => update("sort", event.target.value)}>
+          <option value="newest">Mới nhất</option><option value="price_asc">Giá thấp đến cao</option><option value="price_desc">Giá cao đến thấp</option>
+        </select></label>
+      </div>
+      {activeFilters.length > 0 && <div className="shop-filter-pills" aria-label="Bộ lọc đang áp dụng">
+        {activeFilters.map(([key, label]) => <button key={key} type="button" className="shop-filter-pill" onClick={() => update(key, "")} aria-label={`Bỏ lọc ${label}`}>{label}<X size={15} aria-hidden="true" /></button>)}
+        <button type="button" className="bare-button" onClick={clearFilters}>Xóa bộ lọc</button>
+      </div>}
+
+      <div className="shop-catalog-layout">
+        <aside className={`shop-filters${filtersOpen ? " is-open" : ""}`} id="shop-filters" aria-label="Lọc sản phẩm">
+          <div className="shop-filter-heading"><SlidersHorizontal size={17} aria-hidden="true" /><strong>Bộ lọc</strong></div>
+          {([
+            ["category", "Danh mục", categories],
+            ["space", "Không gian", spaces],
+            ["style", "Phong cách", styles],
+          ] as const).map(([key, title, query]) => (
+            <FilterGroup key={key} title={title} initiallyOpen={key === "category" || searchParams.has(key)}>
+              {query.isPending && <p className="shop-filter-status">Đang tải…</p>}
+              {query.isError && <button type="button" className="bare-button" onClick={() => void query.refetch()}>Tải lại</button>}
+              {query.data?.map((item) => {
+                const selected = searchParams.get(key) === item.slug;
+                return (
+                  <button key={item.id} type="button" className="shop-filter-option" aria-pressed={selected} onClick={() => update(key, selected ? "" : item.slug)}>
+                    {key === "category" ? categoryLabel(item) : item.name}
+                    {selected && <Check size={16} aria-hidden="true" />}
+                  </button>
+                );
+              })}
+            </FilterGroup>
+          ))}
+          <FilterGroup title="Khoảng giá" initiallyOpen={searchParams.has("minPrice") || searchParams.has("maxPrice")}>{numberFields(["minPrice", "maxPrice"])}</FilterGroup>
+          <FilterGroup title="Thông số gia dụng" initiallyOpen={["maxPower", "minCapacity", "minCoverage"].some((key) => searchParams.has(key))}>
+            {numberFields(["maxPower", "minCapacity", "minCoverage"])}
           </FilterGroup>
-          <FilterGroup title="Không gian">{spaces.data?.map((item) => <FilterOption key={item.id} label={item.name} value={item.slug} current={searchParams.get("space")} onSelect={(value) => update("space", value)}/>)}</FilterGroup>
-          <FilterGroup title="Phong cách">{styles.data?.map((item) => <FilterOption key={item.id} label={item.name} value={item.slug} current={searchParams.get("style")} onSelect={(value) => update("style", value)}/>)}</FilterGroup>
-          <FilterGroup title="Khoảng giá"><div className="price-range"><label>Từ<input type="number" min="0" step="100000" placeholder="0 đ" value={searchParams.get("minPrice") ?? ""} onChange={(event) => update("minPrice", event.target.value)}/></label><label>Đến<input type="number" min="0" step="100000" placeholder="Không giới hạn" value={searchParams.get("maxPrice") ?? ""} onChange={(event) => update("maxPrice", event.target.value)}/></label></div></FilterGroup>
-          <FilterGroup title="Thông số gia dụng"><div className="price-range"><label>Công suất tối đa (W)<input type="number" min="0" step="1" placeholder="Không giới hạn" value={searchParams.get("maxPower") ?? ""} onChange={(event) => update("maxPower", event.target.value)}/></label><label>Dung tích từ (L)<input type="number" min="0" step="0.1" placeholder="Không giới hạn" value={searchParams.get("minCapacity") ?? ""} onChange={(event) => update("minCapacity", event.target.value)}/></label><label>Diện tích áp dụng từ (m²)<input type="number" min="0" step="1" placeholder="Không giới hạn" value={searchParams.get("minCoverage") ?? ""} onChange={(event) => update("minCoverage", event.target.value)}/></label></div></FilterGroup>
-          <FilterGroup title="Thông số đèn"><div className="price-range"><label>Lumen từ<input type="number" min="0" step="100" placeholder="Ví dụ 800" value={searchParams.get("minLumens") ?? ""} onChange={(event) => update("minLumens", event.target.value)}/></label><label>Đến<input type="number" min="0" step="100" placeholder="Không giới hạn" value={searchParams.get("maxLumens") ?? ""} onChange={(event) => update("maxLumens", event.target.value)}/></label></div><label className="technical-filter-label">Loại đui<select value={searchParams.get("socket")??""} onChange={event=>update("socket",event.target.value)}><option value="">Tất cả loại đui</option><option value="E27">E27</option><option value="E14">E14</option><option value="GU10">GU10</option></select></label></FilterGroup>
+          <FilterGroup title="Thông số đèn" initiallyOpen={["minLumens", "maxLumens", "socket"].some((key) => searchParams.has(key))}>
+            {numberFields(["minLumens", "maxLumens"])}
+            <label className="shop-socket">Loại đui<select value={searchParams.get("socket") ?? ""} onChange={(event) => update("socket", event.target.value)}>
+              <option value="">Tất cả loại đui</option><option>E27</option><option>E14</option><option>GU10</option>
+            </select></label>
+          </FilterGroup>
+          <button type="button" className="button shop-primary shop-filter-done" onClick={closeFilters}>Xem kết quả</button>
         </aside>
-        <section className="catalog-results" aria-live="polite">{products.isLoading ? <div className="product-grid">{[0,1,2,3].map((item) => <div className="product-skeleton" key={item}><span/><i/><i/></div>)}</div> : products.isError ? <div className="api-state">{products.error.message}</div> : <><ProductGrid products={products.data?.data ?? []}/>{(products.data?.meta?.totalPages??1)>1&&<nav className="catalog-pagination" aria-label="Phân trang"><button disabled={(products.data?.meta?.page??1)<=1} onClick={()=>update("page",String((products.data?.meta?.page??1)-1))}><ChevronLeft size={16}/> Trước</button><span>Trang {products.data?.meta?.page} / {products.data?.meta?.totalPages}</span><button disabled={(products.data?.meta?.page??1)>=(products.data?.meta?.totalPages??1)} onClick={()=>update("page",String((products.data?.meta?.page??1)+1))}>Tiếp <ChevronRight size={16}/></button></nav>}</>}</section>
+
+        <section className="catalog-results" aria-label="Kết quả sản phẩm" aria-busy={products.isPending || undefined}>
+          {products.isPending ? <ProductSkeleton /> : products.isError ? (
+            <ProductFeedState title="Chưa tải được sản phẩm" onRetry={() => void products.refetch()} />
+          ) : !products.data?.data.length ? (
+            <ProductFeedState
+              title="Chưa tìm thấy sản phẩm phù hợp"
+              description="Thử một từ khóa khác hoặc mở rộng bộ lọc."
+              action={activeFilters.length > 0 ? <button type="button" className="button shop-primary" onClick={clearFilters}>Xóa bộ lọc</button> : <Link className="button shop-primary" to="/products">Xem tất cả sản phẩm</Link>}
+            />
+          ) : (
+            <>
+              <ProductGrid products={products.data.data} />
+              {totalPages > 1 && <nav className="catalog-pagination" aria-label="Phân trang">
+                <button type="button" disabled={page <= 1} onClick={() => changePage(page - 1)}><ChevronLeft size={16} aria-hidden="true" /> Trước</button>
+                <span>Trang {page} / {totalPages}</span>
+                <button type="button" disabled={page >= totalPages} onClick={() => changePage(page + 1)}>Tiếp <ChevronRight size={16} aria-hidden="true" /></button>
+              </nav>}
+            </>
+          )}
+        </section>
       </div>
     </div>
   );
 }
 
-function FilterGroup({ title, children }: { title: string; children: React.ReactNode }) {
-  return <section className="filter-group"><h3>{title}</h3><div>{children}</div></section>;
-}
-function FilterOption({ label, value, current, onSelect }: { label: string; value: string; current: string | null; onSelect: (value: string) => void }) {
-  const selected = value === current;
-  return <button type="button" className={`filter-option ${selected ? "selected" : ""}`} onClick={() => onSelect(selected ? "" : value)} aria-pressed={selected}><span>{label}</span><i/></button>;
+function FilterGroup({ title, initiallyOpen, children }: { title: string; initiallyOpen?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(initiallyOpen ?? false);
+  return (
+    <details className="shop-filter-group" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>{title}<ChevronDown size={16} aria-hidden="true" /></summary>
+      <div className="shop-filter-options">{children}</div>
+    </details>
+  );
 }

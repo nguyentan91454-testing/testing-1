@@ -2,8 +2,9 @@ import { CustomerAvatar } from "./CustomerAvatar";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, ChevronDown, Compass, Heart, Lightbulb, LogOut, Menu, Mic, PackageSearch, Search, ShoppingBag, Square, UserRound, X } from "lucide-react";
+import { Compass, Heart, Home, Lightbulb, LogOut, Menu, Mic, PackageSearch, Search, ShoppingBag, Square, Tag, UserRound, X } from "lucide-react";
 import { api } from "../lib/api";
+import { categoryLabel } from "../lib/catalog-labels";
 import { ChatWidget } from "./chat/ChatWidget";
 import { ThemeToggle } from "./ThemeToggle";
 import { FavoritesProvider } from "./FavoritesProvider";
@@ -16,6 +17,11 @@ export function StorefrontLayout() {
   const [searchTranscribing, setSearchTranscribing] = useState(false);
   const [searchVoiceMessage, setSearchVoiceMessage] = useState("");
   const searchRecorderRef = useRef<MediaRecorder | null>(null);
+  const headerRef = useRef<HTMLElement>(null);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const categoryNavRef = useRef<HTMLElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const accountButtonRef = useRef<HTMLButtonElement>(null);
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const location = useLocation();
@@ -25,6 +31,17 @@ export function StorefrontLayout() {
   const categories = useQuery({ queryKey: ["categories"], queryFn: api.categories });
   const logout = useMutation({ mutationFn: api.customerLogout, onSuccess: () => { setAccountMenuOpen(false); queryClient.setQueryData(["customer"], null); queryClient.resetQueries({ queryKey: ["cart"] }); } });
   const cartCount = cartQuery.data?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0;
+  const onCatalog = location.pathname === "/products";
+  const catalogParams = new URLSearchParams(location.search);
+  const category = onCatalog ? catalogParams.get("category") : null;
+  const searchQuery = onCatalog ? catalogParams.get("q") ?? "" : "";
+  const allCategoriesSelected = onCatalog && !category && !searchQuery && !catalogParams.has("space") && !catalogParams.has("style");
+  const categoryItems = categories.data ?? [];
+  const featuredCategories = [
+    ...categoryItems.filter((item) => !item.parentId),
+    ...categoryItems.filter((item) => item.parentId && ["den-ban", "den-tha", "den-op-tran"].includes(item.slug)),
+  ];
+  const ordersHref = customer.data ? "/account/orders" : "/login?next=%2Faccount%2Forders";
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
@@ -41,7 +58,10 @@ export function StorefrontLayout() {
       if (!accountMenuRef.current?.contains(event.target as Node)) setAccountMenuOpen(false);
     };
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setAccountMenuOpen(false);
+      if (event.key === "Escape") {
+        setAccountMenuOpen(false);
+        accountButtonRef.current?.focus();
+      }
     };
     document.addEventListener("pointerdown", closeOnOutsideClick);
     document.addEventListener("keydown", closeOnEscape);
@@ -51,7 +71,41 @@ export function StorefrontLayout() {
     };
   }, [accountMenuOpen]);
 
-  useEffect(() => setAccountMenuOpen(false), [location.pathname]);
+  useEffect(() => {
+    setAccountMenuOpen(false);
+  }, [location.pathname, location.search, location.hash]);
+
+  useEffect(() => setSearchText(searchQuery), [location.pathname, searchQuery]);
+
+  useEffect(() => {
+    const nav = categoryNavRef.current;
+    const selected = nav?.querySelector<HTMLAnchorElement>("[aria-current]");
+    if (!nav || !selected) return;
+    const navBounds = nav.getBoundingClientRect();
+    const itemBounds = selected.getBoundingClientRect();
+    if (itemBounds.left < navBounds.left || itemBounds.right > navBounds.right) {
+      nav.scrollTo({ left: nav.scrollLeft + itemBounds.left - navBounds.left - 16, behavior: "instant" });
+    }
+  }, [category, allCategoriesSelected, categories.data]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (!sidebarRef.current?.contains(event.target as Node) && !headerRef.current?.contains(event.target as Node)) setMenuOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) {
+        setMenuOpen(false);
+        menuButtonRef.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [menuOpen]);
 
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -117,45 +171,70 @@ export function StorefrontLayout() {
 
   return (
     <FavoritesProvider customerId={customer.data?.id} authPending={customer.isPending}>
-      <header className="site-header">
+      <a className="store-skip" href="#store-content">Đến nội dung chính</a>
+      <header className="site-header" ref={headerRef}>
         <div className="header-main wrap">
-          <button className="icon-button mobile-menu-trigger" aria-label={menuOpen ? "Đóng menu" : "Mở menu"} onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</button>
-          <Link to="/" className="wordmark" aria-label="Konyappi Shop trang chủ"><span className="wordmark-mark">K</span><span>Konyappi Shop<small>LIGHTING & LIVING</small></span></Link>
-          <form className="header-search" onSubmit={search} role="search">
-            <Search size={18} aria-hidden="true" />
-            <input value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder="Tìm đèn, không gian, phong cách..." aria-label="Tìm sản phẩm" />
+          <button type="button" ref={menuButtonRef} className="store-menu-trigger" aria-label={menuOpen ? "Đóng menu" : "Mở menu"} aria-expanded={menuOpen} aria-controls="store-menu" onClick={() => { setMenuOpen(!menuOpen); setAccountMenuOpen(false); }}>{menuOpen ? <X size={21} /> : <Menu size={21} />}</button>
+          <Link to="/" className="wordmark" aria-label="Konyappi Shop, trang chủ"><span className="wordmark-mark" aria-hidden="true">K</span><span className="store-brand-name">Konyappi</span></Link>
+          <form className="header-search" onSubmit={search} role="search" aria-label="Tìm kiếm sản phẩm">
+            <label className="shop-search-label" htmlFor="store-search">Tìm kiếm</label>
+            <input id="store-search" type="search" maxLength={120} value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder="Tìm đèn bàn, máy hút bụi..." />
             <button type="button" className={"search-voice-button" + (searchRecording ? " is-recording" : "")} onClick={toggleSearchRecording} disabled={searchTranscribing} aria-label={searchRecording ? "Dừng ghi âm tìm kiếm" : "Tìm kiếm bằng giọng nói"} aria-pressed={searchRecording} title={searchRecording ? "Dừng ghi âm" : searchTranscribing ? "Đang nhận dạng giọng nói" : "Tìm kiếm bằng giọng nói"}>{searchRecording ? <Square size={16} /> : <Mic size={17} />}</button>
-            <button type="submit" className="search-submit" aria-label="Tìm kiếm"><ArrowRight size={17} /></button>
+            <button type="submit" className="search-submit" aria-label="Tìm kiếm"><Search size={19} aria-hidden="true" /></button>
             {searchVoiceMessage && <span className="header-search-feedback" role="alert">{searchVoiceMessage}</span>}
             {searchRecording && <span className="header-search-feedback" role="status">Đang ghi âm. Nhấn micro để kết thúc.</span>}
             {searchTranscribing && <span className="header-search-feedback" role="status">Đang nhận dạng giọng nói…</span>}
           </form>
           <div className="header-actions">
-            <Link className="header-text-link" to="/products">Khám phá</Link>
-            {customer.data ? <div className="customer-account-menu-wrap" ref={accountMenuRef}><button className="customer-account-link" aria-haspopup="menu" aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen((open) => !open)} title="Mở menu tài khoản"><CustomerAvatar customerId={customer.data.id} avatarUrl={customer.data.avatarUrl} size={16}/><span>{customer.data.name||"Tài khoản"}</span><ChevronDown size={13}/></button>{accountMenuOpen&&<div className="customer-account-menu" role="menu"><Link role="menuitem" to="/account" onClick={()=>setAccountMenuOpen(false)}><UserRound size={16}/><span>Thông tin cá nhân</span></Link><Link role="menuitem" to="/account/orders" onClick={()=>setAccountMenuOpen(false)}><ShoppingBag size={16}/><span>Đơn mua</span></Link><button role="menuitem" type="button" onClick={()=>logout.mutate()} disabled={logout.isPending}><LogOut size={16}/><span>{logout.isPending?"Đang đăng xuất…":"Đăng xuất"}</span></button></div>}</div> : <Link className="customer-account-link" to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} aria-label="Đăng nhập"><UserRound size={17}/><span>Đăng nhập</span></Link>}
-            <NavLink className="favorites-header-link" to="/favorites" aria-label="Yêu thích / Favorites" title="Yêu thích / Favorites">
-              <Heart size={22} aria-hidden="true" />
-            </NavLink>
-            <Link className="bag-link" to="/cart" aria-label={`Giỏ hàng, ${cartCount} sản phẩm`}><ShoppingBag size={21} /><span>Giỏ hàng</span><b>{cartQuery.isLoading ? "–" : cartCount}</b></Link>
             <ThemeToggle />
+            <NavLink className="favorites-header-link" to="/favorites" aria-label="Yêu thích" title="Yêu thích"><Heart size={21} aria-hidden="true" /></NavLink>
+            <NavLink className="bag-link" to="/cart" aria-label={`Giỏ hàng, ${cartCount} sản phẩm`} title="Giỏ hàng"><ShoppingBag size={21} aria-hidden="true" />{cartCount > 0 && <b aria-hidden="true">{cartCount > 99 ? "99+" : cartCount}</b>}</NavLink>
+            {customer.data ? (
+              <div className="customer-account-menu-wrap" ref={accountMenuRef}>
+                <button type="button" ref={accountButtonRef} className="customer-account-link" aria-label={`Tài khoản ${customer.data.name}`} aria-expanded={accountMenuOpen} aria-controls="store-account" onClick={() => setAccountMenuOpen(!accountMenuOpen)} title="Tài khoản">
+                  <CustomerAvatar customerId={customer.data.id} avatarUrl={customer.data.avatarUrl} size={24} />
+                </button>
+                <div className="customer-account-menu" id="store-account" hidden={!accountMenuOpen}>
+                  <Link to="/account" onClick={() => setAccountMenuOpen(false)}><UserRound size={16} /> Thông tin cá nhân</Link>
+                  <Link to="/account/orders" onClick={() => setAccountMenuOpen(false)}><ShoppingBag size={16} /> Đơn mua</Link>
+                  <button type="button" onClick={() => logout.mutate()} disabled={logout.isPending}><LogOut size={16} />{logout.isPending ? "Đang đăng xuất…" : "Đăng xuất"}</button>
+                </div>
+              </div>
+            ) : <Link className="customer-account-link" to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} aria-label="Đăng nhập" title="Đăng nhập"><UserRound size={21} aria-hidden="true" /></Link>}
           </div>
         </div>
-        <nav className={`main-nav ${menuOpen ? "is-open" : ""}`} aria-label="Điều hướng chính">
-          <div className="wrap nav-inner">
-            <NavLink to="/products" onClick={() => setMenuOpen(false)}>Tất cả sản phẩm</NavLink>
-            {(categories.data ?? []).filter((category) => !category.parentId).map((category) => <NavLink key={category.id} to={"/products?category=" + category.slug} onClick={() => setMenuOpen(false)}>{category.name}</NavLink>)}
-            <Link to="/#lighting" onClick={() => setMenuOpen(false)}>Tính ánh sáng <span className="nav-new">CÔNG CỤ</span></Link>
-            <Link to="/#spaces" className="nav-right" onClick={() => setMenuOpen(false)}>Chọn theo không gian <ArrowRight size={14} /></Link>
-          </div>
-        </nav>
-        <nav className="shortcut-nav wrap" aria-label="Lối tắt">
-          <Link to="/products"><PackageSearch size={15} /> Sản phẩm</Link>
-          <Link to="/#spaces"><Compass size={15} /> Chọn theo phòng</Link>
-          <Link to="/#lighting"><Lightbulb size={15} /> Tính ánh sáng</Link>
-          {customer.data ? <Link to="/account/orders"><PackageSearch size={15} /> Đơn mua</Link> : <Link to={`/login?next=${encodeURIComponent("/account/orders")}`}><PackageSearch size={15} /> Đơn mua</Link>}
+        <nav className="store-nav wrap" ref={categoryNavRef} aria-label="Danh mục và lối tắt">
+          <Link to="/products" aria-current={allCategoriesSelected ? "page" : undefined}>Tất cả sản phẩm</Link>
+          {featuredCategories.map((item) => <Link key={item.id} to={`/products?category=${item.slug}`} aria-current={category === item.slug ? "page" : undefined}>{categoryLabel(item)}</Link>)}
+          <Link className="store-nav-utility" to="/#spaces"><Compass size={16} aria-hidden="true" /> Theo phòng</Link>
+          <Link to="/#lighting"><Lightbulb size={16} aria-hidden="true" /> Tư vấn ánh sáng</Link>
+          <Link to={ordersHref}><PackageSearch size={16} aria-hidden="true" /> Đơn mua</Link>
         </nav>
       </header>
-      <main><Outlet /></main>
+      <aside ref={sidebarRef} className={`store-sidebar ${menuOpen ? "is-open" : ""}`} id="store-menu" aria-label="Menu cửa hàng">
+        <div className="store-sidebar-scroll">
+          <div className="store-sidebar-section">
+            <span className="store-sidebar-heading">Khám phá</span>
+            <Link className={location.pathname === "/" ? "store-sidebar-link is-active" : "store-sidebar-link"} to="/" title="Trang chủ"><Home size={20} /><span>Trang chủ</span></Link>
+            <Link className={location.pathname === "/products" && !category ? "store-sidebar-link is-active" : "store-sidebar-link"} to="/products" title="Tất cả sản phẩm"><PackageSearch size={20} /><span>Tất cả sản phẩm</span></Link>
+            <Link className={location.pathname === "/favorites" ? "store-sidebar-link is-active" : "store-sidebar-link"} to="/favorites" title="Yêu thích"><Heart size={20} /><span>Yêu thích</span></Link>
+            <Link className={location.pathname === "/cart" ? "store-sidebar-link is-active" : "store-sidebar-link"} to="/cart" title="Giỏ hàng"><ShoppingBag size={20} /><span>Giỏ hàng</span>{cartCount > 0 && <b>{cartCount > 99 ? "99+" : cartCount}</b>}</Link>
+          </div>
+          <div className="store-sidebar-section">
+            <span className="store-sidebar-heading">Danh mục</span>
+            {featuredCategories.map((item) => <Link key={item.id} className={category === item.slug ? "store-sidebar-link is-active" : "store-sidebar-link"} to={`/products?category=${item.slug}`} title={categoryLabel(item)}><Tag size={19} /><span>{categoryLabel(item)}</span></Link>)}
+          </div>
+          <div className="store-sidebar-section">
+            <span className="store-sidebar-heading">Của bạn</span>
+            <Link className="store-sidebar-link" to="/#spaces" title="Theo không gian"><Compass size={20} /><span>Theo không gian</span></Link>
+            <Link className="store-sidebar-link" to="/#lighting" title="Tư vấn ánh sáng"><Lightbulb size={20} /><span>Tư vấn ánh sáng</span></Link>
+            <Link className="store-sidebar-link" to={ordersHref} title="Đơn mua"><PackageSearch size={20} /><span>Đơn mua</span></Link>
+            <Link className="store-sidebar-link" to={customer.data ? "/account" : `/login?next=${encodeURIComponent(location.pathname + location.search)}`} title={customer.data ? "Tài khoản" : "Đăng nhập"}><UserRound size={20} /><span>{customer.data ? "Tài khoản" : "Đăng nhập"}</span></Link>
+          </div>
+        </div>
+      </aside>
+      {menuOpen && <button type="button" className="store-sidebar-scrim" aria-label="Đóng menu" onClick={() => setMenuOpen(false)} />}
+      <main id="store-content" tabIndex={-1}><Outlet /></main>
       <footer className="site-footer">
         <div className="wrap footer-top">
           <div><Link to="/" className="wordmark footer-wordmark"><span className="wordmark-mark">K</span><span>Konyappi Shop<small>LIGHTING & LIVING</small></span></Link><p>Ánh sáng dịu dàng cho những điều thân thuộc.</p></div>

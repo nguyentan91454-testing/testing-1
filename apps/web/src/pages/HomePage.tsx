@@ -1,62 +1,91 @@
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDown, ArrowRight, MoveUpRight } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUpRight } from "lucide-react";
 import { api } from "../lib/api";
-import { ProductGrid } from "../components/ProductGrid";
+import { ProductFeedState, ProductGrid, ProductSkeleton } from "../components/ProductGrid";
 import { LightingCalculator } from "../components/LightingCalculator";
 import { usePageMeta } from "../hooks/usePageMeta";
 
-const publicImage = (fileName: string) => import.meta.env.R2_PUBLIC_BASE_URL ? `${import.meta.env.R2_PUBLIC_BASE_URL}/scenes/${fileName}` : `/images/scenes/${fileName}`;
+function publicImage(fileName: string) {
+  const baseUrl = import.meta.env.R2_PUBLIC_BASE_URL;
+  return baseUrl ? `${baseUrl}/scenes/${fileName}` : `/images/scenes/${fileName}`;
+}
+
 const roomScenes = [
-  { slug: "phong-khach", name: "Phòng khách", note: "Nơi mọi người cùng trở về", image: publicImage("photo-1600210492486-724fe5c67fb0.jpg"), className: "room-wide" },
-  { slug: "ban-an", name: "Bàn ăn", note: "Bữa cơm thêm ấm áp", image: publicImage("photo-1600607687939-ce8a6c25118c.jpg"), className: "" },
-  { slug: "phong-ngu", name: "Phòng ngủ", note: "Một khoảng nghỉ dịu dàng", image: publicImage("photo-1616486338812-3dadae4b4ace.jpg"), className: "" },
+  { slug: "phong-khach", name: "Phòng khách", image: "photo-1600210492486-724fe5c67fb0.jpg" },
+  { slug: "ban-an", name: "Bàn ăn", image: "photo-1600607687939-ce8a6c25118c.jpg" },
+  { slug: "phong-ngu", name: "Phòng ngủ", image: "photo-1616486338812-3dadae4b4ace.jpg" },
 ];
-const styles = [
-  { slug: "bac-au", name: "Bắc Âu", image: publicImage("photo-1600210492493-0946911123ea.jpg") },
-  { slug: "hien-dai", name: "Hiện đại", image: publicImage("photo-1600607687920-4e2a09cf159d.jpg") },
-  { slug: "indochine", name: "Indochine", image: publicImage("photo-1616486029423-aaa4789e8c9a.jpg") },
+const styleScenes = [
+  { slug: "bac-au", name: "Bắc Âu", image: "photo-1600210492493-0946911123ea.jpg" },
+  { slug: "hien-dai", name: "Hiện đại", image: "photo-1600607687920-4e2a09cf159d.jpg" },
+  { slug: "indochine", name: "Indochine", image: "photo-1616486029423-aaa4789e8c9a.jpg" },
 ];
 
 export function HomePage() {
-  usePageMeta("Ánh sáng cho không gian sống", "Khám phá đèn theo không gian, phong cách và nhu cầu chiếu sáng của căn nhà.");
-  const products = useQuery({ queryKey: ["products", "home"], queryFn: () => api.products(new URLSearchParams({ limit: "8", sort: "newest" })) });
+  usePageMeta("Đồ gia dụng, đèn và trang trí", "Mua sắm thiết bị gia dụng, đèn và đồ trang trí theo từng phòng tại Konyappi Shop.");
+  const products = useQuery({
+    queryKey: ["products", "home"],
+    queryFn: () => api.products(new URLSearchParams({ limit: "8", sort: "newest", category: "home-decor" })),
+  });
   const spaces = useQuery({ queryKey: ["spaces"], queryFn: api.spaces });
-  const catalogError = products.error;
+  const moreSpaces = spaces.data?.filter((space) => !roomScenes.some((room) => room.slug === space.slug));
 
   return (
-    <>
-      <section className="catalog-departments wrap" aria-label="Shop by department">
-        <Link to="/products?category=home-appliances" className="catalog-department-tile">
-          <img src={publicImage("photo-1556911220-e15b29be8c8f.jpg")} alt="Thiết bị gia dụng trong không gian bếp hiện đại" />
-          <span><small>HOME APPLIANCES</small><strong>Thiết bị cho nhịp sống mỗi ngày</strong></span>
-        </Link>
-        <Link to="/products?category=home-decor" className="catalog-department-tile">
-          <img src={publicImage("photo-1616486029423-aaa4789e8c9a.jpg")} alt="Không gian sống với đồ trang trí và nội thất" />
-          <span><small>HOME DECOR</small><strong>Chi tiết tạo nên không gian riêng</strong></span>
-        </Link>
-      </section>
-      <section className="hero" aria-label="Bộ sưu tập ánh sáng Konyappi Shop">
-        <img className="hero-image" src={publicImage("photo-1600210492486-724fe5c67fb0.jpg")} alt="Phòng khách sáng thoáng với ánh sáng dịu và chất liệu gỗ tự nhiên" fetchPriority="high" />
-        <div className="hero-shade" />
-        <div className="wrap hero-content"><span className="hero-kicker"><i /> Konyappi Shop</span><h1>Ánh sáng dịu<br />cho từng không gian.</h1><p>Những thiết kế đèn được chọn theo không gian, chiều cao trần và nhịp sống của bạn.</p><div className="hero-actions"><Link to="/products" className="button button-lime">Khám phá bộ sưu tập <ArrowRight size={17} /></Link><a href="#spaces" className="hero-secondary">Tìm theo không gian <ArrowDown size={15} /></a></div></div>
-        <div className="hero-caption"><span>01 / 03</span><span>Ánh sáng trong không gian sống</span><span className="caption-line" /></div>
+    <div className="shop-home">
+      <section className="wrap shop-intro" aria-labelledby="shop-intro-title">
+        <div className="shop-intro-copy">
+          <h1 id="shop-intro-title">Đồ gia dụng, đèn và trang trí</h1>
+          <p>Từ chiếc đèn đầu giường đến những món đồ dùng hằng ngày trong bếp.</p>
+          <div className="shop-intro-actions">
+            <Link to="/products" className="button shop-primary">Xem sản phẩm <ArrowRight size={17} /></Link>
+            <Link to="/#spaces" className="shop-text-action">Chọn theo phòng <ArrowDown size={16} /></Link>
+          </div>
+        </div>
+        <div className="shop-intro-media">
+          <img className="shop-intro-image" src={publicImage("photo-1556911220-e15b29be8c8f.jpg")} alt="Người nấu ăn trong căn bếp với nồi và dụng cụ nhà bếp" fetchPriority="high" />
+        </div>
       </section>
 
-      <section className="benefit-row wrap" aria-label="Cam kết trải nghiệm"><div><span className="benefit-number">01</span><p><strong>Chọn đúng công năng</strong><small>Ánh sáng hợp với từng căn phòng</small></p></div><div><span className="benefit-number">02</span><p><strong>Thông số rõ ràng</strong><small>Lumen, kích thước và chất liệu</small></p></div><div><span className="benefit-number">03</span><p><strong>Tư vấn có căn cứ</strong><small>Dữ liệu sản phẩm từ hệ thống</small></p></div></section>
-
-      <section className="section wrap featured-section"><div className="section-heading"><div><span className="eyebrow">MỚI VỀ CỬA HÀNG</span><h2>Sản phẩm nổi bật</h2></div><Link to="/products" className="text-link">Xem tất cả sản phẩm <ArrowRight size={16} /></Link></div>{products.isLoading ? <div className="product-grid">{[0,1,2,3].map((item) => <div className="product-skeleton" key={item}><span/><i/><i/></div>)}</div> : catalogError ? <p className="api-state">{catalogError instanceof Error ? catalogError.message : "Chưa kết nối được danh mục."}</p> : <ProductGrid products={products.data ?? []} />}</section>
-
-      <section className="section wrap" id="spaces">
-        <div className="section-heading"><div><span className="eyebrow">BẮT ĐẦU TỪ CĂN PHÒNG</span><h2>Mỗi nơi, một sắc sáng.</h2></div><Link to="/products" className="text-link">Xem tất cả sản phẩm <ArrowRight size={16} /></Link></div>
-        <div className="room-grid">{roomScenes.map((room, index) => <Link key={room.slug} className={`room-tile ${room.className}`} to={`/products?space=${room.slug}`}><img src={room.image} alt={`Không gian ${room.name} với ánh sáng trang trí`} loading="lazy"/><span className="room-index">0{index + 1}</span><div className="room-overlay"><div><strong>{room.name}</strong><small>{room.note}</small></div><MoveUpRight size={19} /></div></Link>)}</div>
-        {(spaces.data?.length ?? 0) > 3 && <div className="more-taxonomy">{spaces.data?.filter((space) => !roomScenes.some((room) => room.slug === space.slug)).map((space) => <Link key={space.id} to={`/products?space=${space.slug}`}>{space.name}<ArrowRight size={14} /></Link>)}</div>}
+      <section className="wrap shop-section" aria-labelledby="shop-latest">
+        <div className="shop-section-heading">
+          <h2 id="shop-latest">Đồ trang trí mới về</h2>
+          <Link to="/products?category=home-decor" className="shop-text-action">Xem thêm <ArrowRight size={16} /></Link>
+        </div>
+        <div aria-busy={products.isPending || undefined}>
+          {products.isPending ? <ProductSkeleton /> : products.isError ? (
+            <ProductFeedState title="Chưa tải được sản phẩm" onRetry={() => void products.refetch()} />
+          ) : products.data.length ? (
+            <ProductGrid products={products.data} />
+          ) : (
+            <ProductFeedState title="Chưa có sản phẩm mới" action={<Link className="button shop-primary" to="/products">Xem danh mục</Link>} />
+          )}
+        </div>
       </section>
 
-      <section className="style-band"><div className="wrap"><div className="section-heading"><div><span className="eyebrow">TỪ CHẤT LIỆU ĐẾN CẢM XÚC</span><h2>Phong cách bạn gọi là nhà.</h2></div><Link to="/products" className="text-link">Khám phá phong cách <ArrowRight size={16} /></Link></div><div className="style-grid">{styles.map((style) => <Link className="style-tile" to={`/products?style=${style.slug}`} key={style.slug}><img src={style.image} alt={`Nội thất phong cách ${style.name}`} loading="lazy"/><span>{style.name}</span><ArrowRight size={18} /></Link>)}</div></div></section>
+      <section className="wrap shop-section" id="spaces" aria-labelledby="shop-rooms">
+        <div className="shop-section-heading"><h2 id="shop-rooms">Đèn và đồ dùng theo phòng</h2></div>
+        <SceneGrid scenes={roomScenes} filter="space" />
+        {!!moreSpaces?.length && <div className="shop-scene-links">{moreSpaces.map((space) => (
+          <Link className="shop-text-action" key={space.id} to={`/products?space=${space.slug}`}>{space.name}<ArrowRight size={16} /></Link>
+        ))}</div>}
+      </section>
+
+      <section className="wrap shop-section" aria-labelledby="shop-styles">
+        <div className="shop-section-heading"><h2 id="shop-styles">Bộ sưu tập theo phong cách</h2></div>
+        <SceneGrid scenes={styleScenes} filter="style" />
+      </section>
 
       <section className="lighting-band" id="lighting"><div className="wrap"><LightingCalculator /></div></section>
-      <section className="closing-note wrap"><span className="closing-mark" aria-hidden="true">K</span><p>Ánh sáng từ Konyappi Shop.<br /><strong>Chọn chiếc đèn hợp với bạn.</strong></p><Link to="/products" className="button button-outline">Xem bộ sưu tập <ArrowRight size={16} /></Link></section>
-    </>
+    </div>
   );
+}
+
+function SceneGrid({ scenes, filter }: { scenes: typeof roomScenes; filter: "space" | "style" }) {
+  return <div className="shop-scene-grid">{scenes.map((scene) => (
+    <Link key={scene.slug} className="shop-scene" to={`/products?${filter}=${scene.slug}`}>
+      <img src={publicImage(scene.image)} alt="" loading="lazy" />
+      <span>{scene.name}<ArrowUpRight size={17} aria-hidden="true" /></span>
+    </Link>
+  ))}</div>;
 }
