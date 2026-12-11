@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Check, PackageCheck, Ruler, ShieldCheck } from "lucide-react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { formatVnd } from "../lib/format";
 import { usePageMeta } from "../hooks/usePageMeta";
@@ -10,14 +10,18 @@ import { ProductReviewSection } from "../components/ProductReviewSection";
 
 export function ProductPage() {
   const { slug = "" } = useParams();
+  const { state } = useLocation();
+  const recommendationEventId = typeof state?.recommendationEventId === "string" ? state.recommendationEventId : undefined;
   usePageMeta(queryTitle(slug), "Thông tin thiết kế, phiên bản và thông số của sản phẩm Konyappi Shop.");
   const [variantIndex, setVariantIndex] = useState(0);
   const [imageIndex,setImageIndex]=useState(0);
   const queryClient = useQueryClient();
   const query = useQuery({ queryKey: ["product", slug], queryFn: () => api.product(slug) });
-  const recommendations = useQuery({ queryKey: ["recommendations", slug], enabled: !!query.data, queryFn: () => api.recommendations(slug, 4) });
+  const view = useQuery({ queryKey: ["recommendation-view", slug], enabled: !!query.data, queryFn: async () => { await api.recommendationInteraction(query.data!.id); return true; }, retry: false, refetchOnWindowFocus: false });
+  const recommendations = useQuery({ queryKey: ["recommendations", slug, "similar"], enabled: view.isSuccess || view.isError, queryFn: () => api.recommendations(slug, 4, "similar") });
+  const companions = useQuery({ queryKey: ["recommendations", slug, "companion"], enabled: view.isSuccess || view.isError, queryFn: () => api.recommendations(slug, 4, "companion") });
   useEffect(()=>{setVariantIndex(0);setImageIndex(0);},[slug]);
-  const add = useMutation({ mutationFn: (variantId: string) => api.addCartItem(variantId, 1), onSuccess: (cart) => queryClient.setQueryData(["cart"], cart) });
+  const add = useMutation({ mutationFn: (variantId: string) => api.addCartItem(variantId, 1, recommendationEventId), onSuccess: (cart) => queryClient.setQueryData(["cart"], cart) });
   if (query.isLoading) return <div className="wrap page-pending"><div className="product-skeleton detail-skeleton"/><span>Đang tải thông tin sản phẩm...</span></div>;
   if (query.isError || !query.data) return <div className="wrap error-page"><span className="eyebrow">KHÔNG TÌM THẤY SẢN PHẨM</span><h1>Sản phẩm này chưa sẵn sàng.</h1><p>{query.error?.message ?? "Sản phẩm có thể đã được cập nhật hoặc tạm ẩn."}</p><Link to="/products" className="button button-dark">Quay lại bộ sưu tập <ArrowRight size={16}/></Link></div>;
 
@@ -41,7 +45,8 @@ export function ProductPage() {
     </div>
     <section className="spec-section"><div><span className="eyebrow">THÔNG TIN SẢN PHẨM</span><h2>Chi tiết làm nên khác biệt.</h2></div><dl>{product.attributes?.map((item) => <div key={item.attribute.key}><dt>{item.attribute.label}</dt><dd>{String(item.value)}{item.attribute.unit ? ` ${item.attribute.unit}` : ""}</dd></div>)}{product.categories?.length ? <div><dt>Danh mục</dt><dd>{product.categories.map((item) => item.category.name).join(", ")}</dd></div> : null}{product.spaces?.length ? <div><dt>Không gian phù hợp</dt><dd>{product.spaces.map((item) => item.space.name).join(", ")}</dd></div> : null}</dl></section>
     <ProductReviewSection key={slug} slug={slug}/>
-    {(recommendations.data?.products.length ?? 0) > 0 && <section className="related-products"><div className="section-heading"><div><span className="eyebrow">GỢI Ý THEO NGỮ CẢNH</span><h2>Có thể phối cùng không gian.</h2></div><span className="recommendation-reason">{recommendations.data?.products[0]?.reason ?? ""}</span></div><ProductGrid products={recommendations.data?.products ?? []}/></section>}
+    {(recommendations.data?.products.length ?? 0) > 0 && <section className="related-products"><div className="section-heading"><h2>Sản phẩm tương tự</h2></div><ProductGrid products={recommendations.data?.products ?? []}/></section>}
+    {(companions.data?.products.length ?? 0) > 0 && <section className="related-products"><div className="section-heading"><h2>Có thể phối cùng</h2></div><ProductGrid products={companions.data?.products ?? []}/></section>}
   </div>;
 }
 

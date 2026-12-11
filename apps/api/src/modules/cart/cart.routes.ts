@@ -9,10 +9,12 @@ import { prisma } from "../../lib/prisma.js";
 import { calculatePrice } from "../pricing/pricing.js";
 import { couponDiscount, normalizeCouponCode, requireCouponAccount } from "../pricing/coupon.js";
 import { publicCatalogImage } from "../catalog/catalog-image.js";
+import { getRecommendationSession, recordRecommendationEvent } from "../recommendations/recommendation.routes.js";
+import { logger } from "../../lib/logger.js";
 
 const cookieName = "cart_session";
 const cartCookieOptions = { httpOnly: true, secure: env.NODE_ENV === "production", sameSite: "lax" as const, path: "/api/v1", maxAge: 30 * 24 * 60 * 60 * 1000 };
-const itemSchema = z.object({ variantId: z.string().uuid(), quantity: z.number().int().min(1).max(10) });
+const itemSchema = z.object({ variantId: z.string().uuid(), quantity: z.number().int().min(1).max(10), recommendationEventId: z.string().max(512).optional() });
 
 export const cartRouter = Router();
 cartRouter.use(optionalCustomer);
@@ -162,6 +164,13 @@ cartRouter.post("/items", async (request, response, next) => {
       where: { cartId_variantId: { cartId: cart.id, variantId: variant.id } },
       update: { quantity },
       create: { cartId: cart.id, variantId: variant.id, quantity },
+    });
+    const sessionId = getRecommendationSession(request, response);
+    await Promise.allSettled([
+      prisma.interactionEvent.create({ data: { sessionId, userId: request.customer?.id ?? null, productId: variant.productId, type: "ADD_TO_CART" } }),
+      ...(input.recommendationEventId ? [recordRecommendationEvent(request, input.recommendationEventId, "ADD_TO_CART", variant.productId)] : []),
+    ]).then((results) => {
+      for (const result of results) if (result.status === "rejected") logger.warn({ err: result.reason }, "Could not record cart recommendation activity");
     });
     response.status(201).json({ success: true, data: await readCart(cart.id), message: "Đã thêm sản phẩm vào giỏ" });
   } catch (error) { next(error); }

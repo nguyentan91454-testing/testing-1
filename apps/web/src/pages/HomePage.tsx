@@ -29,6 +29,7 @@ export function HomePage() {
     queryFn: () => api.products(new URLSearchParams({ limit: "8", sort: "newest", category: "home-decor" })),
   });
   const spaces = useQuery({ queryKey: ["spaces"], queryFn: api.spaces });
+  const recommendations = useQuery({ queryKey: ["recommendations", "home"], queryFn: () => api.placementRecommendations("home"), retry: false });
   const moreSpaces = spaces.data?.filter((space) => !roomScenes.some((room) => room.slug === space.slug));
 
   return (
@@ -63,6 +64,7 @@ export function HomePage() {
         </div>
       </section>
 
+      {!!recommendations.data?.products.length && <section className="wrap shop-section"><div className="shop-section-heading"><h2>Gợi ý cho bạn</h2></div><ProductGrid products={recommendations.data.products} /></section>}
       <section className="wrap shop-section" id="spaces" aria-labelledby="shop-rooms">
         <div className="shop-section-heading"><h2 id="shop-rooms">Đèn và đồ dùng theo phòng</h2></div>
         <SceneGrid scenes={roomScenes} filter="space" />

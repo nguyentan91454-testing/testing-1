@@ -11,6 +11,8 @@ import { calculatePrice } from "../pricing/pricing.js";
 import { couponDiscount, couponIdentityHashes, requireCouponAccount } from "../pricing/coupon.js";
 import { buildMockVietQr, createOrderTrackingToken, getMockPaymentStatus, hashOrderTrackingToken, matchesOrderTrackingToken, verifyOrderTrackingToken } from "./mock-payment.js";
 import { notifyEmailWorker, recordOrderEmail } from "../email/email.service.js";
+import { readRecommendationSession } from "../recommendations/recommendation.routes.js";
+import { logger } from "../../lib/logger.js";
 
 const checkoutSchema = z.object({
   customerName: z.string().trim().min(2).max(120),
@@ -471,10 +473,15 @@ checkoutRouter.post("/", optionalCustomer, async (request, response, next) => {
       const emailLogId = await recordOrderEmail(tx, created.id, "ORDER_CONFIRMATION", created.email);
       await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
       await tx.cart.update({ where: { id: cart.id }, data: { couponId: null } });
-      return { order: created, payment: createdPayment, emailLogId, tracking };
+      return { order: created, payment: createdPayment, emailLogId, tracking, productIds: [...new Set(items.map((item) => item.variant!.productId))] };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     const { order: createdOrder, payment: createdPayment } = order;
+    const recommendationSession = readRecommendationSession(request);
+    if (recommendationSession) {
+      await prisma.interactionEvent.createMany({ data: order.productIds.map((productId) => ({ sessionId: recommendationSession, userId: request.customer?.id ?? null, productId, type: "PURCHASE" as const, context: { orderId: createdOrder.id, demo: createdOrder.isDemo } })) })
+        .catch((err: unknown) => logger.warn({ err }, "Could not record checkout recommendation activity"));
+    }
     await notifyEmailWorker(order.emailLogId);
     response.status(201).json({
       success: true,

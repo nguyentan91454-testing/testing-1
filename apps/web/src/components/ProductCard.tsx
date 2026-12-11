@@ -4,6 +4,8 @@ import { Heart, ImageOff, LoaderCircle, ShoppingBag } from "lucide-react";
 import { useFavorites } from "./FavoritesProvider";
 import { categoryLabel } from "../lib/catalog-labels";
 import { formatVnd } from "../lib/format";
+import { api } from "../lib/api";
+import { useRecommendationImpression } from "../hooks/useRecommendationImpression";
 import type { Product } from "../types";
 
 export function ProductCard({ product, onAdd, addPending, adding }: {
@@ -13,6 +15,10 @@ export function ProductCard({ product, onAdd, addPending, adding }: {
   adding?: boolean;
 }) {
   const favorites = useFavorites();
+  const impression = useRecommendationImpression(product.recommendationEventId);
+  const trackClick = () => {
+    if (product.recommendationEventId) void api.recommendationAction(product.recommendationEventId, "CLICK").catch(() => {});
+  };
   const isFavorite = favorites.ids.includes(product.id);
   const [failedImage, setFailedImage] = useState<string>();
   const variant = product.variants[0];
@@ -24,9 +30,9 @@ export function ProductCard({ product, onAdd, addPending, adding }: {
   const productUrl = `/products/${product.slug}`;
 
   return (
-    <article className="product-card">
+    <article className="product-card" ref={impression}>
       <div className="product-media">
-        <Link className="product-image" to={productUrl} tabIndex={-1} aria-label={`Xem ${product.name}`}>
+        <Link className="product-image" to={productUrl} state={{ recommendationEventId: product.recommendationEventId }} tabIndex={-1} aria-label={`Xem ${product.name}`} onClick={trackClick}>
           {image && failedImage !== image.url ? (
             <img src={image.url} alt={image.alt ?? product.name} loading="lazy" onError={() => setFailedImage(image.url)} />
           ) : (
@@ -48,7 +54,8 @@ export function ProductCard({ product, onAdd, addPending, adding }: {
       </div>
       <div className="product-info">
         {category && <span className="shop-product-category">{categoryLabel(category)}</span>}
-        <Link to={productUrl} className="product-name">{product.name}</Link>
+        <Link to={productUrl} state={{ recommendationEventId: product.recommendationEventId }} className="product-name" onClick={trackClick}>{product.name}</Link>
+        {product.reason && <small>{product.reason}</small>}
         <div className="product-card-bottom">
           <div><strong>{formatVnd(price)}</strong>{wasPrice > price && <del>{formatVnd(wasPrice)}</del>}</div>
           <button

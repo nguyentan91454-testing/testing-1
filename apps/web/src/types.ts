@@ -31,6 +31,8 @@ export interface ProductVariant {
 }
 
 export interface Product {
+  recommendationEventId?: string;
+  reason?: string;
   id: string;
   slug: string;
   name: string;

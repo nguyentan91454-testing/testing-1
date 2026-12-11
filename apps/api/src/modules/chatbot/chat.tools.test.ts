@@ -108,7 +108,7 @@ describe("chat tool registry", () => {
     prismaMock.itemSimilarity.findMany.mockResolvedValue([]);
     const product = (slug: string, tags: string[]) => ({
       id: slug, slug, name: slug, description: "Demo", minPriceVnd: 1000,
-      categories: [], spaces: [], styles: [], images: [], variants: [],
+      categories: [], spaces: [], styles: [], images: [], variants: [{ id: slug + "-variant", priceVnd: 1000, stockQty: 1 }],
       attributes: [{ attribute: { key: "companion_tags" }, value: tags }],
     });
     prismaMock.product.findMany.mockResolvedValue([product("random", ["plant"]), product("coffee-tray", ["coffee", "kitchen"])]);
@@ -116,6 +116,6 @@ describe("chat tool registry", () => {
     const result = await executeChatTool("recommend_products", { productSlug: "coffee-maker", limit: 1 }, { sessionId: "session" });
 
     expect(result).toMatchObject({ method: "companion_tags", products: [{ slug: "coffee-tray" }] });
-    expect(prismaMock.product.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 15 }));
+    expect(prismaMock.product.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ status: "ACTIVE", isActive: true }) }));
   });
 });

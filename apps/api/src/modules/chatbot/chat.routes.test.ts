@@ -75,6 +75,8 @@ beforeEach(() => {
   prismaMock.setting.findUnique.mockReset();
   prismaMock.aiUsage.findUnique.mockReset();
   prismaMock.aiUsage.aggregate.mockReset();
+  prismaMock.aiUsage.aggregate.mockResolvedValue({ _sum: { estCostMicroUsd: null } });
+  prismaMock.lightingRule.findMany.mockResolvedValue([]);
   prismaMock.category.findMany.mockResolvedValue([{ slug: "home-decor", name: "Home Decor" }]);
   prismaMock.space.findMany.mockResolvedValue([{ slug: "phong-khach", name: "Phòng khách" }]);
   prismaMock.style.findMany.mockResolvedValue([{ slug: "hien-dai", name: "Hiện đại" }]);
@@ -146,8 +148,8 @@ describe("chat message endpoint", () => {
     await expect(chooseLamps.json()).resolves.toMatchObject({ data: { limitedMode: false, answer: clarification } });
 
     prismaMock.chatMessage.findMany.mockResolvedValue([
-      { role: "ASSISTANT", content: clarification },
       { role: "USER", content: "đèn cổ điển" },
+      { role: "ASSISTANT", content: clarification },
     ]);
     prismaMock.$queryRaw.mockResolvedValue([]);
     const baseProduct = (await prismaMock.product.findMany())[0];
@@ -203,8 +205,8 @@ describe("chat message endpoint", () => {
     const cookie = firstResponse.headers.get("set-cookie")?.split(";")[0] ?? "";
     prismaMock.chatSession.findUnique.mockResolvedValue({ id: "session-db-id", userId: null });
     prismaMock.chatMessage.findMany.mockResolvedValue([
-      { role: "ASSISTANT", content: clarification },
       { role: "USER", content: initialMessage },
+      { role: "ASSISTANT", content: clarification },
     ]);
     const response = await realFetch(`${baseUrl}/chat/messages`, {
       method: "POST",
@@ -255,7 +257,7 @@ describe("chat message endpoint", () => {
       { role: "USER" as const, content: olderRequest },
       { role: "ASSISTANT" as const, content: "Mình sẽ tìm theo yêu cầu." },
       ...recentHistory,
-    ].reverse());
+    ]);
 
     const realFetch = globalThis.fetch;
     const groqFetch = vi.fn().mockResolvedValue(Response.json({

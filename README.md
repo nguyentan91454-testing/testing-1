@@ -58,6 +58,23 @@ If `.env` is missing, create it once with `Copy-Item .env.example .env` before s
 
 API mặc định chạy tại `http://localhost:4000`; Mailpit tại `http://localhost:8025`.
 
+## Hệ thống gợi ý
+
+Trang sản phẩm hiển thị sản phẩm tương tự và món phối cùng. Trang giỏ hàng và trang chủ dùng tín hiệu từ phiên mua sắm hiện tại. Chatbot dùng chung bộ xếp hạng với sản phẩm, phòng, phong cách và các giới hạn khách cung cấp trong hội thoại.
+
+Chạy từ thư mục gốc sau khi PostgreSQL đã có dữ liệu catalog. Lệnh mô phỏng thêm 200 phiên có cờ `context.demo` mỗi lần chạy.
+
+```powershell
+pnpm --filter @commerce/api recommendations simulate
+pnpm --filter @commerce/api recommendations train --include-demo --dry-run
+pnpm --filter @commerce/api recommendations evaluate --include-demo
+pnpm --filter @commerce/api recommendations report
+```
+
+`train --dry-run` tính số cặp sản phẩm trong bộ nhớ. `evaluate` dùng 80% phiên hoặc đơn hàng cũ nhất để tính quan hệ và 20% còn lại để đo Hit@5, NDCG@5 và coverage của mô hình đồng xuất hiện. `report` tổng hợp lượt hiển thị, nhấp, thêm giỏ và CTR theo vị trí trong 30 ngày gần nhất.
+
+Khi muốn kích hoạt mô hình dùng dữ liệu thật, chạy `pnpm --filter @commerce/api recommendations train` trên database đích. Lệnh thay thế các cặp thuộc lần chạy trước của cùng thuật toán. Trên database thử nghiệm riêng, có thể thêm `--include-demo` để đưa dữ liệu mô phỏng vào lần huấn luyện.
+
 ## Swagger UI
 
 Ở môi trường phát triển, mở [Swagger UI](http://localhost:4000/api/docs/) hoặc tải [đặc tả OpenAPI JSON](http://localhost:4000/api/docs/openapi.json). Nếu dùng cổng API khác, thay `4000` bằng giá trị `API_PORT`.

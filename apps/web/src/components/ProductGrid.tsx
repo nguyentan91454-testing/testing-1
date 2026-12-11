@@ -37,7 +37,7 @@ export function ProductFeedState({ title, description, action, onRetry }: {
 export function ProductGrid({ products }: { products: Product[] }) {
   const queryClient = useQueryClient();
   const addMutation = useMutation({
-    mutationFn: (variantId: string) => api.addCartItem(variantId, 1),
+    mutationFn: ({ variantId, eventId }: { variantId: string; eventId: string | undefined }) => api.addCartItem(variantId, 1, eventId),
     onSuccess: (cart) => queryClient.setQueryData(["cart"], cart),
   });
   if (products.length === 0) return <ProductFeedState title="Chưa tìm thấy sản phẩm phù hợp" />;
@@ -49,8 +49,8 @@ export function ProductGrid({ products }: { products: Product[] }) {
           key={product.id}
           product={product}
           addPending={addMutation.isPending}
-          adding={addMutation.isPending && addMutation.variables === product.variants[0]?.id}
-          onAdd={(variantId) => addMutation.mutate(variantId)}
+          adding={addMutation.isPending && addMutation.variables?.variantId === product.variants[0]?.id}
+          onAdd={(variantId) => addMutation.mutate({ variantId, eventId: product.recommendationEventId })}
         />)}
       </div>
       {(addMutation.isSuccess || addMutation.isError) && (

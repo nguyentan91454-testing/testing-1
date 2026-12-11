@@ -13,12 +13,11 @@ export function StorefrontLayout() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [searchText, setSearchText] = useState("");
+  const [searchFocused, setSearchFocused] = useState(false);
   const [searchRecording, setSearchRecording] = useState(false);
   const [searchTranscribing, setSearchTranscribing] = useState(false);
   const [searchVoiceMessage, setSearchVoiceMessage] = useState("");
   const searchRecorderRef = useRef<MediaRecorder | null>(null);
-  const headerRef = useRef<HTMLElement>(null);
-  const sidebarRef = useRef<HTMLElement>(null);
   const categoryNavRef = useRef<HTMLElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const accountButtonRef = useRef<HTMLButtonElement>(null);
@@ -90,29 +89,23 @@ export function StorefrontLayout() {
 
   useEffect(() => {
     if (!menuOpen) return;
-    const closeOnOutsideClick = (event: PointerEvent) => {
-      if (!sidebarRef.current?.contains(event.target as Node) && !headerRef.current?.contains(event.target as Node)) setMenuOpen(false);
-    };
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented) {
+      if (event.key === "Escape" && !event.defaultPrevented && !accountMenuOpen) {
         setMenuOpen(false);
         menuButtonRef.current?.focus();
       }
     };
-    document.addEventListener("pointerdown", closeOnOutsideClick);
     document.addEventListener("keydown", closeOnEscape);
     return () => {
-      document.removeEventListener("pointerdown", closeOnOutsideClick);
       document.removeEventListener("keydown", closeOnEscape);
     };
-  }, [menuOpen]);
+  }, [menuOpen, accountMenuOpen]);
 
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const params = new URLSearchParams();
     if (searchText.trim()) params.set("q", searchText.trim());
     navigate(`/products${params.size ? `?${params}` : ""}`);
-    setMenuOpen(false);
   }
 
   async function toggleSearchRecording() {
@@ -172,13 +165,13 @@ export function StorefrontLayout() {
   return (
     <FavoritesProvider customerId={customer.data?.id} authPending={customer.isPending}>
       <a className="store-skip" href="#store-content">Đến nội dung chính</a>
-      <header className="site-header" ref={headerRef}>
+      <header className="site-header">
         <div className="header-main wrap">
           <button type="button" ref={menuButtonRef} className="store-menu-trigger" aria-label={menuOpen ? "Đóng menu" : "Mở menu"} aria-expanded={menuOpen} aria-controls="store-menu" onClick={() => { setMenuOpen(!menuOpen); setAccountMenuOpen(false); }}>{menuOpen ? <X size={21} /> : <Menu size={21} />}</button>
           <Link to="/" className="wordmark" aria-label="Konyappi Shop, trang chủ"><span className="wordmark-mark" aria-hidden="true">K</span><span className="store-brand-name">Konyappi</span></Link>
           <form className="header-search" onSubmit={search} role="search" aria-label="Tìm kiếm sản phẩm">
             <label className="shop-search-label" htmlFor="store-search">Tìm kiếm</label>
-            <input id="store-search" type="search" maxLength={120} value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder="Tìm đèn bàn, máy hút bụi..." />
+            <input id="store-search" type="search" maxLength={120} value={searchText} onChange={(event) => setSearchText(event.target.value)} onFocus={() => setSearchFocused(true)} onBlur={() => setSearchFocused(false)} placeholder={searchFocused ? "" : "Tìm đèn bàn, máy hút bụi..."} />
             <button type="button" className={"search-voice-button" + (searchRecording ? " is-recording" : "")} onClick={toggleSearchRecording} disabled={searchTranscribing} aria-label={searchRecording ? "Dừng ghi âm tìm kiếm" : "Tìm kiếm bằng giọng nói"} aria-pressed={searchRecording} title={searchRecording ? "Dừng ghi âm" : searchTranscribing ? "Đang nhận dạng giọng nói" : "Tìm kiếm bằng giọng nói"}>{searchRecording ? <Square size={16} /> : <Mic size={17} />}</button>
             <button type="submit" className="search-submit" aria-label="Tìm kiếm"><Search size={19} aria-hidden="true" /></button>
             {searchVoiceMessage && <span className="header-search-feedback" role="alert">{searchVoiceMessage}</span>}
@@ -211,14 +204,14 @@ export function StorefrontLayout() {
           <Link to={ordersHref}><PackageSearch size={16} aria-hidden="true" /> Đơn mua</Link>
         </nav>
       </header>
-      <aside ref={sidebarRef} className={`store-sidebar ${menuOpen ? "is-open" : ""}`} id="store-menu" aria-label="Menu cửa hàng">
+      <aside className={`store-sidebar ${menuOpen ? "is-open" : ""}`} id="store-menu" aria-label="Menu cửa hàng">
         <div className="store-sidebar-scroll">
           <div className="store-sidebar-section">
             <span className="store-sidebar-heading">Khám phá</span>
-            <Link className={location.pathname === "/" ? "store-sidebar-link is-active" : "store-sidebar-link"} to="/" title="Trang chủ"><Home size={20} /><span>Trang chủ</span></Link>
-            <Link className={location.pathname === "/products" && !category ? "store-sidebar-link is-active" : "store-sidebar-link"} to="/products" title="Tất cả sản phẩm"><PackageSearch size={20} /><span>Tất cả sản phẩm</span></Link>
-            <Link className={location.pathname === "/favorites" ? "store-sidebar-link is-active" : "store-sidebar-link"} to="/favorites" title="Yêu thích"><Heart size={20} /><span>Yêu thích</span></Link>
-            <Link className={location.pathname === "/cart" ? "store-sidebar-link is-active" : "store-sidebar-link"} to="/cart" title="Giỏ hàng"><ShoppingBag size={20} /><span>Giỏ hàng</span>{cartCount > 0 && <b>{cartCount > 99 ? "99+" : cartCount}</b>}</Link>
+            <Link className={`store-sidebar-link store-sidebar-primary${location.pathname === "/" ? " is-active" : ""}`} to="/" title="Trang chủ"><Home size={20} /><span>Trang chủ</span></Link>
+            <Link className={`store-sidebar-link store-sidebar-primary${location.pathname === "/products" && !category ? " is-active" : ""}`} to="/products" title="Tất cả sản phẩm"><PackageSearch size={20} /><span>Tất cả sản phẩm</span></Link>
+            <Link className={`store-sidebar-link store-sidebar-primary${location.pathname === "/favorites" ? " is-active" : ""}`} to="/favorites" title="Yêu thích"><Heart size={20} /><span>Yêu thích</span></Link>
+            <Link className={`store-sidebar-link store-sidebar-primary${location.pathname === "/cart" ? " is-active" : ""}`} to="/cart" title="Giỏ hàng"><ShoppingBag size={20} /><span>Giỏ hàng</span>{cartCount > 0 && <b>{cartCount > 99 ? "99+" : cartCount}</b>}</Link>
           </div>
           <div className="store-sidebar-section">
             <span className="store-sidebar-heading">Danh mục</span>
@@ -233,7 +226,6 @@ export function StorefrontLayout() {
           </div>
         </div>
       </aside>
-      {menuOpen && <button type="button" className="store-sidebar-scrim" aria-label="Đóng menu" onClick={() => setMenuOpen(false)} />}
       <main id="store-content" tabIndex={-1}><Outlet /></main>
       <footer className="site-footer">
         <div className="wrap footer-top">

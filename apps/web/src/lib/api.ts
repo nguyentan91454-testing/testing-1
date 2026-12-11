@@ -63,7 +63,7 @@ export type ProductReviews = {
 export type ProfileUpdate = Partial<Pick<Customer, "name" | "phone" | "province" | "ward" | "addressDetail">>;
 export type FirebaseLoginResult = Customer & { isNewAccount: boolean };
 export interface RegistrationResult { verificationRequired: true; emailSent: boolean; email: string }
-export interface RecommendationResponse { products: Array<Product & { reason: string; recommendationScore: number; recommendationSource: "CONTENT" | "COLLABORATIVE" | "HYBRID" }>; algorithm: "CONTENT" | "COLLABORATIVE" | "HYBRID" }
+export interface RecommendationResponse { products: Array<Product & { reason: string; recommendationEventId: string; recommendationScore: number; recommendationSource: "CONTENT" | "COLLABORATIVE" | "HYBRID" }>; algorithm: "CONTENT" | "COLLABORATIVE" | "HYBRID" }
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly code?: string) {
@@ -111,7 +111,10 @@ async function requestAudioTranscription(file: File): Promise<{ text: string }> 
 export const api = {
   products: (search: URLSearchParams) => request<Product[]>(`/products?${search.toString()}`),
   catalog: (search: URLSearchParams) => requestWithMeta<Product[]>(`/products?${search.toString()}`),
-  recommendations: (slug: string, limit = 4) => request<RecommendationResponse>(`/recommendations/products/${encodeURIComponent(slug)}?limit=${limit}`),
+  recommendations: (slug: string, limit = 4, mode: "similar" | "companion" = "similar") => request<RecommendationResponse>(`/recommendations/products/${encodeURIComponent(slug)}?limit=${limit}&mode=${mode}`),
+  placementRecommendations: (placement: "home" | "cart") => request<RecommendationResponse>(`/recommendations/${placement}`),
+  recommendationInteraction: (productId: string) => request<void>("/recommendations/interactions", { method: "POST", body: JSON.stringify({ productId, type: "VIEW" }), keepalive: true }),
+  recommendationAction: (id: string, action: "SHOW" | "CLICK") => request<void>(`/recommendations/events/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify({ action }), keepalive: true }),
   product: (slug: string) => request<Product>(`/products/${encodeURIComponent(slug)}`),
   productReviews: (slug: string, page: number) => request<ProductReviews>(`/products/${encodeURIComponent(slug)}/reviews?page=${page}`),
   categories: () => request<TaxonomyItem[]>("/categories"),
@@ -121,14 +124,14 @@ export const api = {
   spaces: () => request<TaxonomyItem[]>("/spaces"),
   styles: () => request<TaxonomyItem[]>("/styles"),
   cart: () => request<Cart>("/cart"),
-  addCartItem: (variantId: string, quantity: number) => request<Cart>("/cart/items", { method: "POST", body: JSON.stringify({ variantId, quantity }) }),
+  addCartItem: (variantId: string, quantity: number, recommendationEventId?: string) => request<Cart>("/cart/items", { method: "POST", body: JSON.stringify({ variantId, quantity, recommendationEventId }) }),
   updateCartItem: (itemId: string, quantity: number) => request<Cart>(`/cart/items/${itemId}`, { method: "PATCH", body: JSON.stringify({ quantity }) }),
   removeCartItem: (itemId: string) => request<Cart>(`/cart/items/${itemId}`, { method: "DELETE" }),
   clearCart: () => request<Cart>("/cart/items", { method: "DELETE" }),
   lightingRoomTypes: () => request<Array<{ roomType: string; lumenPerM2: number; notes: string | null }>>("/lighting/room-types"),
   calculateLighting: (input: { areaM2: number; roomType: string; ceilingHeightM: number; clearanceHeightM: number }) => request<LightingResult>("/lighting/calculate", { method: "POST", body: JSON.stringify(input) }),
   sendMessage: (message: string) => request<{ messageId: string; answer: string; limitedMode: boolean; latencyMs: number }>("/chat/messages", { method: "POST", body: JSON.stringify({ message }) }),
-  sendChatMessage: (input: { message: string; contactDetails?: { name: string; phone: string }; orderVerification?: { code: string; phoneLast4: string } }) => request<{ messageId: string; answer: string; limitedMode: boolean; latencyMs: number; products?: Array<{ id: string; slug: string; name: string; priceVnd: number; image: { url: string; alt: string } | null; variantId: string | null; reason?: string }> }>("/chat/messages", { method: "POST", body: JSON.stringify(input) }),
+  sendChatMessage: (input: { message: string; contactDetails?: { name: string; phone: string }; orderVerification?: { code: string; phoneLast4: string } }) => request<{ messageId: string; answer: string; limitedMode: boolean; latencyMs: number; products?: Array<{ id: string; slug: string; name: string; priceVnd: number; image: { url: string; alt: string } | null; variantId: string | null; reason?: string; recommendationEventId?: string }> }>("/chat/messages", { method: "POST", body: JSON.stringify(input) }),
   transcribeChatAudio: requestAudioTranscription,
   createContactRequest: (input:{name:string;phone:string;message:string}) => request<{id:string;status:string}>("/chat/contact-requests", { method:"POST", body:JSON.stringify(input) }),
   resetChat: () => request<{ sessionId: string }>("/chat/session/reset", { method: "POST" }),

@@ -4,8 +4,31 @@ import { ArrowUp, Check, Mic, MessageCircle, RotateCcw, Send, ShoppingBag, Squar
 import { Link } from "react-router-dom";
 import { api } from "../../lib/api";
 import { formatVnd } from "../../lib/format";
+import { useRecommendationImpression } from "../../hooks/useRecommendationImpression";
 
-type ChatProduct = { id: string; slug: string; name: string; priceVnd: number; image: { url: string; alt: string } | null; variantId: string | null; reason?: string };
+type ChatProduct = NonNullable<Awaited<ReturnType<typeof api.sendChatMessage>>["products"]>[number];
+
+function ChatProductCard({ product, pending, added, onOpen, onAdd }: {
+  product: ChatProduct; pending: boolean; added: boolean; onOpen: () => void; onAdd: (variantId: string) => void;
+}) {
+  const impression = useRecommendationImpression(product.recommendationEventId);
+  const open = () => {
+    if (product.recommendationEventId) void api.recommendationAction(product.recommendationEventId, "CLICK").catch(() => {});
+    onOpen();
+  };
+  return <article className="chat-product-card" ref={impression}>
+    {product.image ? <img src={product.image.url} alt={product.image.alt} /> : <div className="chat-product-placeholder"><ShoppingBag size={17} /></div>}
+    <div>
+      <Link to={"/products/" + product.slug} state={{ recommendationEventId: product.recommendationEventId }} onClick={open}>{product.name}</Link>
+      {product.reason && <small>{product.reason}</small>}
+      <strong>{formatVnd(product.priceVnd)}</strong>
+      <div>
+        <Link to={"/products/" + product.slug} state={{ recommendationEventId: product.recommendationEventId }} onClick={open}>Chi tiết</Link>
+        <button disabled={!product.variantId || pending} onClick={() => product.variantId && onAdd(product.variantId)}>{added ? "Đã thêm" : "Thêm vào giỏ"}</button>
+      </div>
+    </div>
+  </article>;
+}
 type Message = { role: "assistant" | "user"; text: string; id?: string; products?: ChatProduct[]; feedback?: number };
 type AuxiliaryPanel = "contact" | "order" | null;
 
@@ -76,8 +99,8 @@ export function ChatWidget() {
   });
   const contactMutation = useMutation({ mutationFn: api.createContactRequest });
   const add = useMutation({
-    mutationFn: (variantId: string) => api.addCartItem(variantId, 1),
-    onSuccess: (cart, variantId) => { queryClient.setQueryData(["cart"], cart); setAddedVariant(variantId); },
+    mutationFn: ({ variantId, eventId }: { variantId: string; eventId: string | undefined }) => api.addCartItem(variantId, 1, eventId),
+    onSuccess: (cart, { variantId }) => { queryClient.setQueryData(["cart"], cart); setAddedVariant(variantId); },
   });
   const feedback = useMutation({
     mutationFn: ({ messageId, value }: { messageId: string; value: 1 | -1 }) => api.chatFeedback(messageId, value),
@@ -194,18 +217,10 @@ export function ChatWidget() {
       <div className="chat-messages">
         {messages.map((message, index) => <div className={"chat-message " + message.role} key={message.id ?? message.role + "-" + index}>
           {message.role === "assistant" ? <ChatAnswer text={message.text} /> : <p className="chat-bubble user">{message.text}</p>}
-          {message.products?.length ? <div className="chat-product-list">{message.products.map((product) => <article className="chat-product-card" key={product.id}>
-            {product.image ? <img src={product.image.url} alt={product.image.alt} /> : <div className="chat-product-placeholder"><ShoppingBag size={17} /></div>}
-            <div>
-              <Link to={"/products/" + product.slug} onClick={() => setOpen(false)}>{product.name}</Link>
-              {product.reason && <small>{product.reason}</small>}
-              <strong>{formatVnd(product.priceVnd)}</strong>
-              <div>
-                <Link to={"/products/" + product.slug} onClick={() => setOpen(false)}>Chi tiết</Link>
-                <button disabled={!product.variantId || add.isPending} onClick={() => product.variantId && add.mutate(product.variantId)}>{product.variantId === addedVariant ? "Đã thêm" : "Thêm vào giỏ"}</button>
-              </div>
-            </div>
-          </article>)}</div> : null}
+          {message.products?.length ? <div className="chat-product-list">{message.products.map((product) => (
+            <ChatProductCard key={product.id} product={product} pending={add.isPending} added={product.variantId === addedVariant} onOpen={() => setOpen(false)}
+              onAdd={(variantId) => add.mutate({ variantId, eventId: product.recommendationEventId })} />
+          ))}</div> : null}
           {message.role === "assistant" && message.id && <div className="chat-feedback">
             <span>Phản hồi này hữu ích?</span>
             <button title="Hữu ích" aria-label="Hữu ích" disabled={feedback.isPending || message.feedback === 1} onClick={() => feedback.mutate({ messageId: message.id!, value: 1 })}><ThumbsUp size={13} /></button>
