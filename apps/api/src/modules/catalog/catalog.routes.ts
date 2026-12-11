@@ -37,6 +37,39 @@ const productCardInclude = {
   },
 } satisfies Prisma.ProductInclude;
 
+catalogRouter.get("/trending", async (_request, response) => {
+  const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  const inStock = { isAvailable: true, stockQty: { gt: 0 } };
+  const ranked = await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql
+    `WITH sessions AS (
+      SELECT product_id, session_id,
+        MAX(CASE type WHEN 'ADD_TO_CART' THEN 3 ELSE 1 END) AS score
+      FROM interaction_events
+      WHERE ts >= ${since} AND type IN ('VIEW', 'ADD_TO_CART')
+        AND product_id IS NOT NULL AND (context -> 'demo') IS DISTINCT FROM 'true'::jsonb
+      GROUP BY product_id, session_id
+    ), signals AS (
+      SELECT product_id, SUM(score) AS score FROM sessions GROUP BY product_id
+      UNION ALL
+      SELECT v.product_id, SUM(oi.quantity) * 5 AS score
+      FROM order_items oi JOIN orders o ON o.id = oi.order_id
+        JOIN variants v ON v.id = oi.variant_id
+      WHERE o.order_status = 'DELIVERED' AND o.created_at >= ${since}
+        ${process.env.NODE_ENV === "production" ? Prisma.sql`AND NOT o.is_demo` : Prisma.empty}
+      GROUP BY v.product_id
+    )
+    SELECT p.id FROM signals s JOIN products p ON p.id = s.product_id
+    WHERE p.is_active AND p.status = 'ACTIVE'
+      AND EXISTS (SELECT 1 FROM variants v WHERE v.product_id = p.id AND v.is_available AND v.stock_qty > 0)
+    GROUP BY p.id ORDER BY SUM(s.score) DESC, p.slug ASC LIMIT 8`);
+  const items = ranked.length ? await prisma.product.findMany({
+    where: { id: { in: ranked.map(({ id }) => id) }, status: "ACTIVE", isActive: true, variants: { some: inStock } },
+    include: { ...productCardInclude, variants: { ...productCardInclude.variants, where: inStock, orderBy: { priceVnd: "asc" } } },
+  }) : [];
+  const byId = new Map(items.map((item) => [item.id, { ...item, images: item.images.map(publicCatalogImage) }]));
+  response.json({ success: true, data: ranked.flatMap(({ id }) => byId.get(id) ?? []) });
+});
+
 catalogRouter.post("/lookup", async (request, response) => {
   const { productIds } = z.object({ productIds: z.array(z.uuid()).min(1).max(50) }).parse(request.body);
   const products = await prisma.product.findMany({
@@ -54,8 +87,7 @@ catalogRouter.get("/", async (request, response, next) => {
       const matches = await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
         SELECT id FROM products
         WHERE status = 'ACTIVE' AND is_active = TRUE
-          AND (public.immutable_unaccent(lower(name)) LIKE '%' || public.immutable_unaccent(lower(${query.q})) || '%'
-            OR public.immutable_unaccent(lower(description)) LIKE '%' || public.immutable_unaccent(lower(${query.q})) || '%')
+          AND public.immutable_unaccent(lower(name)) LIKE '%' || public.immutable_unaccent(lower(${query.q})) || '%'
       `);
       filters.push({ id: { in: matches.map((match) => match.id) } });
     }

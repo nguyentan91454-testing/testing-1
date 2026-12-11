@@ -109,6 +109,7 @@ async function requestAudioTranscription(file: File): Promise<{ text: string }> 
 }
 
 export const api = {
+  trendingProducts: () => request<Product[]>("/products/trending"),
   products: (search: URLSearchParams) => request<Product[]>(`/products?${search.toString()}`),
   catalog: (search: URLSearchParams) => requestWithMeta<Product[]>(`/products?${search.toString()}`),
   recommendations: (slug: string, limit = 4, mode: "similar" | "companion" = "similar") => request<RecommendationResponse>(`/recommendations/products/${encodeURIComponent(slug)}?limit=${limit}&mode=${mode}`),

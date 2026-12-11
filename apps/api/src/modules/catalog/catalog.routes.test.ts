@@ -36,6 +36,19 @@ beforeEach(() => {
   prismaMock.$transaction.mockResolvedValue([[], 0]);
 });
 
+it("searches product names without searching descriptions", async () => {
+  const response = await fetch(`${baseUrl}/products?q=${encodeURIComponent("ghế")}`);
+
+  expect(response.status).toBe(200);
+  const [statement] = prismaMock.$queryRaw.mock.calls[0]!;
+  expect(statement.sql).toContain("immutable_unaccent(lower(name))");
+  expect(statement.sql).not.toContain("description");
+  expect(statement.values).toEqual(["ghế"]);
+  expect(prismaMock.product.findMany).toHaveBeenCalledWith(expect.objectContaining({
+    where: { AND: expect.arrayContaining([{ id: { in: ["matching-product"] } }]) },
+  }));
+});
+
 it("applies appliance filters together with the category", async () => {
   const response = await fetch(`${baseUrl}/products?category=home-appliances&maxPower=1500&minCapacity=1.5&minCoverage=20`);
   expect(response.status).toBe(200);

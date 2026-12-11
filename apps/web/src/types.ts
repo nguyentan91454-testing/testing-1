@@ -31,6 +31,7 @@ export interface ProductVariant {
 }
 
 export interface Product {
+  warrantyMonths?: number;
   recommendationEventId?: string;
   reason?: string;
   id: string;

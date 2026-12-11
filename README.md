@@ -75,6 +75,12 @@ pnpm --filter @commerce/api recommendations report
 
 Khi muốn kích hoạt mô hình dùng dữ liệu thật, chạy `pnpm --filter @commerce/api recommendations train` trên database đích. Lệnh thay thế các cặp thuộc lần chạy trước của cùng thuật toán. Trên database thử nghiệm riêng, có thể thêm `--include-demo` để đưa dữ liệu mô phỏng vào lần huấn luyện.
 
+## Catalog mở rộng
+
+Seed mặc định nạp thêm 100 sản phẩm đã có ảnh WebP trong `apps/web/public/images/catalog`. Với cơ sở dữ liệu đã có danh mục, không gian và phong cách, chạy riêng `pnpm --filter @commerce/api db:seed:catalog-expansion`. Lệnh có thể chạy lại sau khi nhập và giữ dữ liệu của các SKU mới đã có trong hệ thống.
+
+[Nguồn và thông số cho từng sản phẩm](apps/api/prisma/catalog-expansion.json) lưu mã nguồn, trang hàng, ảnh gốc và giá tham khảo. Giá IKEA được quy đổi và làm tròn để chạy demo. Tồn kho được đặt theo seed demo và thông số kiện hàng của nhóm gia dụng là ước tính từ kích thước máy. Cập nhật giá bán, tồn kho, bảo hành và kiện hàng theo hàng thực tế trước khi dùng bộ dữ liệu này để nhận đơn thật.
+
 ## Swagger UI
 
 Ở môi trường phát triển, mở [Swagger UI](http://localhost:4000/api/docs/) hoặc tải [đặc tả OpenAPI JSON](http://localhost:4000/api/docs/openapi.json). Nếu dùng cổng API khác, thay `4000` bằng giá trị `API_PORT`.

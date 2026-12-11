@@ -25,12 +25,14 @@ const styleScenes = [
 export function HomePage() {
   usePageMeta("Đồ gia dụng, đèn và trang trí", "Mua sắm thiết bị gia dụng, đèn và đồ trang trí theo từng phòng tại Konyappi Shop.");
   const products = useQuery({
-    queryKey: ["products", "home"],
-    queryFn: () => api.products(new URLSearchParams({ limit: "8", sort: "newest", category: "home-decor" })),
+    queryKey: ["products", "trending"],
+    queryFn: api.trendingProducts,
   });
   const spaces = useQuery({ queryKey: ["spaces"], queryFn: api.spaces });
   const recommendations = useQuery({ queryKey: ["recommendations", "home"], queryFn: () => api.placementRecommendations("home"), retry: false });
   const moreSpaces = spaces.data?.filter((space) => !roomScenes.some((room) => room.slug === space.slug));
+  const trendingIds = new Set(products.data?.map(({ id }) => id));
+  const suggestions = recommendations.data?.products.filter(({ id }) => !trendingIds.has(id)) ?? [];
 
   return (
     <div className="shop-home">
@@ -48,10 +50,10 @@ export function HomePage() {
         </div>
       </section>
 
-      <section className="wrap shop-section" aria-labelledby="shop-latest">
+      <section className="wrap shop-section" aria-labelledby="shop-trending">
         <div className="shop-section-heading">
-          <h2 id="shop-latest">Đồ trang trí mới về</h2>
-          <Link to="/products?category=home-decor" className="shop-text-action">Xem thêm <ArrowRight size={16} /></Link>
+          <h2 id="shop-trending">Đang được quan tâm</h2>
+          <Link to="/products" className="shop-text-action">Xem tất cả <ArrowRight size={16} /></Link>
         </div>
         <div aria-busy={products.isPending || undefined}>
           {products.isPending ? <ProductSkeleton /> : products.isError ? (
@@ -59,12 +61,12 @@ export function HomePage() {
           ) : products.data.length ? (
             <ProductGrid products={products.data} />
           ) : (
-            <ProductFeedState title="Chưa có sản phẩm mới" action={<Link className="button shop-primary" to="/products">Xem danh mục</Link>} />
+            <ProductFeedState title="Chưa đủ dữ liệu để xếp hạng" action={<Link className="button shop-primary" to="/products">Xem danh mục</Link>} />
           )}
         </div>
       </section>
 
-      {!!recommendations.data?.products.length && <section className="wrap shop-section"><div className="shop-section-heading"><h2>Gợi ý cho bạn</h2></div><ProductGrid products={recommendations.data.products} /></section>}
+      {!!suggestions.length && <section className="wrap shop-section"><div className="shop-section-heading"><h2>Gợi ý cho bạn</h2></div><ProductGrid products={suggestions} /></section>}
       <section className="wrap shop-section" id="spaces" aria-labelledby="shop-rooms">
         <div className="shop-section-heading"><h2 id="shop-rooms">Đèn và đồ dùng theo phòng</h2></div>
         <SceneGrid scenes={roomScenes} filter="space" />

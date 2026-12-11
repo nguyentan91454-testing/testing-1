@@ -6,7 +6,7 @@ type DemoImage = {
   slug: string;
   file: string;
   sourceUrl: string;
-  license: string;
+  license: string | null;
   author?: string;
 };
 

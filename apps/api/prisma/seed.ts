@@ -5,6 +5,7 @@ import dotenv from "dotenv";
 import { resolve } from "node:path";
 import { ensureDemoProductImage, loadDemoProductImages } from "./demo-images.js";
 import { additionalCatalogProducts, additionalLightingProducts } from "./seed-catalog-additions.js";
+import { seedCatalogExpansion } from "./seed-catalog-expansion.js";
 import { freshApplianceProducts, freshDecorProducts, replacementProducts } from "./seed-catalog-fresh.js";
 import { seedCommerceDemo } from "./seed-commerce-demo.js";
 import { backfillDemoPackages, demoPackageFor } from "./seed-shipping-measurements.js";
@@ -283,6 +284,7 @@ async function main() {
   await prisma.product.updateMany({ where: { slug: { in: [...retiredDemoSlugs] } }, data: { status: ProductStatus.ARCHIVED, isActive: false } });
 
   await backfillDemoPackages(prisma);
+  await seedCatalogExpansion(prisma);
   await seedCommerceDemo(prisma);
 }
 

@@ -15,6 +15,7 @@
     "db:deploy": "dotenv -e ../../.env -- prisma migrate deploy",
     "db:seed": "tsx prisma/seed.ts",
     "db:seed:reviews": "tsx prisma/seed-product-reviews.ts",
+    "db:seed:catalog-expansion": "dotenv -e ../../.env -- tsx prisma/import-catalog-expansion.ts",
     "recommendations": "dotenv -e ../../.env -- tsx prisma/recommendations.ts"
   },
   "dependencies": {

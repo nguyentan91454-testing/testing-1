@@ -26,6 +26,8 @@ export function ProductPage() {
   if (query.isError || !query.data) return <div className="wrap error-page"><span className="eyebrow">KHÔNG TÌM THẤY SẢN PHẨM</span><h1>Sản phẩm này chưa sẵn sàng.</h1><p>{query.error?.message ?? "Sản phẩm có thể đã được cập nhật hoặc tạm ẩn."}</p><Link to="/products" className="button button-dark">Quay lại bộ sưu tập <ArrowRight size={16}/></Link></div>;
 
   const product = query.data;
+  const catalogSpecs = product.attributes?.find(({ attribute }) => attribute.key === "catalog_specs")?.value;
+  const specifications = catalogSpecs && typeof catalogSpecs === "object" && !Array.isArray(catalogSpecs) ? Object.entries(catalogSpecs) : [];
   const variant = product.variants[variantIndex] ?? product.variants[0];
   const image = product.images[imageIndex]??product.images[0];
   const discountPercent=variant?.compareAtPriceVnd&&variant.compareAtPriceVnd>variant.priceVnd?Math.round((1-variant.priceVnd/variant.compareAtPriceVnd)*100):0;
@@ -39,15 +41,22 @@ export function ProductPage() {
         <div className="stock-status"><span className={variant?.stockQty ? "stock-dot" : "stock-dot empty"}/>{variant?.stockQty ? `Còn ${variant.stockQty} sản phẩm trong kho` : "Phiên bản này tạm hết hàng"}</div>
         <button className="button button-dark add-detail" disabled={!variant || variant.stockQty < 1 || add.isPending} onClick={() => variant && add.mutate(variant.id)}>{add.isPending ? "Đang thêm..." : add.isSuccess ? "Đã thêm vào giỏ" : "Thêm vào giỏ"}<ArrowRight size={17}/></button>
         {add.isError && <p className="inline-error">{add.error.message}</p>}
-        <div className="detail-assurances"><div><PackageCheck/><span><strong>Phí giao hàng</strong><small>Hiển thị khi đặt hàng</small></span></div><div><ShieldCheck/><span><strong>Bảo hành 12 tháng</strong><small>Cho phần điện của đèn</small></span></div><div><Ruler/><span><strong>Thông số minh bạch</strong><small>Thông tin chi tiết theo từng sản phẩm</small></span></div></div>
+        <div className="detail-assurances"><div><PackageCheck/><span><strong>Phí giao hàng</strong><small>Hiển thị khi đặt hàng</small></span></div>{!!product.warrantyMonths && <div><ShieldCheck/><span><strong>Bảo hành {product.warrantyMonths} tháng</strong><small>Theo sản phẩm</small></span></div>}<div><Ruler/><span><strong>Thông số sản phẩm</strong><small>Xem chi tiết bên dưới</small></span></div></div>
         <Link to="/products" className="back-link"><ArrowLeft size={15}/> Tiếp tục xem sản phẩm</Link>
       </section>
     </div>
-    <section className="spec-section"><div><span className="eyebrow">THÔNG TIN SẢN PHẨM</span><h2>Chi tiết làm nên khác biệt.</h2></div><dl>{product.attributes?.map((item) => <div key={item.attribute.key}><dt>{item.attribute.label}</dt><dd>{String(item.value)}{item.attribute.unit ? ` ${item.attribute.unit}` : ""}</dd></div>)}{product.categories?.length ? <div><dt>Danh mục</dt><dd>{product.categories.map((item) => item.category.name).join(", ")}</dd></div> : null}{product.spaces?.length ? <div><dt>Không gian phù hợp</dt><dd>{product.spaces.map((item) => item.space.name).join(", ")}</dd></div> : null}</dl></section>
+    <section className="spec-section"><div><span className="eyebrow">THÔNG TIN SẢN PHẨM</span><h2>Chi tiết làm nên khác biệt.</h2></div><dl>{product.attributes?.filter(({ attribute }) => !["catalog_specs", "companion_tags", "room_type"].includes(attribute.key) && (!specifications.length || ["catalog_model", "color_palette"].includes(attribute.key))).map((item) => <div key={item.attribute.key}><dt>{item.attribute.label}</dt><dd>{String(item.value)}{item.attribute.unit ? ` ${item.attribute.unit}` : ""}</dd></div>)}{specifications.map(([label, value]) => <div key={label}><dt>{specificationLabels[label] ?? label}</dt><dd>{String(value)}</dd></div>)}{product.categories?.length ? <div><dt>Danh mục</dt><dd>{product.categories.map((item) => item.category.name).join(", ")}</dd></div> : null}{product.spaces?.length ? <div><dt>Không gian phù hợp</dt><dd>{product.spaces.map((item) => item.space.name).join(", ")}</dd></div> : null}</dl></section>
     <ProductReviewSection key={slug} slug={slug}/>
     {(recommendations.data?.products.length ?? 0) > 0 && <section className="related-products"><div className="section-heading"><h2>Sản phẩm tương tự</h2></div><ProductGrid products={recommendations.data?.products ?? []}/></section>}
     {(companions.data?.products.length ?? 0) > 0 && <section className="related-products"><div className="section-heading"><h2>Có thể phối cùng</h2></div><ProductGrid products={companions.data?.products ?? []}/></section>}
   </div>;
 }
+
+const specificationLabels: Record<string, string> = {
+  Width: "Chiều rộng", Height: "Chiều cao", Depth: "Chiều sâu", Length: "Chiều dài", Diameter: "Đường kính",
+  Weight: "Khối lượng", Material: "Chất liệu", Volume: "Dung tích", Power: "Công suất", "Max.": "Công suất bóng tối đa",
+  "Total height": "Chiều cao tổng thể", "Base diameter": "Đường kính đế", "Shade diameter": "Đường kính chao",
+  "Shade width": "Chiều rộng chao", "Base height": "Chiều cao đế", "Cord length": "Chiều dài dây", "Max. power/bulb": "Công suất tối đa mỗi bóng",
+};
 
 function queryTitle(slug: string) { return slug ? slug.replaceAll("-", " ").replace(/\b\w/g, (letter) => letter.toUpperCase()) : "Sản phẩm"; }
