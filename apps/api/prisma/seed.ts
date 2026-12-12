@@ -94,10 +94,9 @@ async function main() {
   const lightingRules = [
     ["phong-khach", 300],
     ["phong-ngu", 150],
-    ["ban-an", 250],
+    ["nha-bep", 250],
     ["phong-lam-viec", 400],
     ["phong-tam", 200],
-    ["quan-ca-phe", 300],
   ] as const;
   for (const [roomType, lumenPerM2] of lightingRules) {
     await prisma.lightingRule.upsert({

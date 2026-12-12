@@ -27,6 +27,9 @@ describe("order email templates", () => {
     expect(rendered.html).not.toContain("<script>");
     expect(rendered.html).toContain("&lt;script&gt;");
     expect(rendered.html).toContain("token=signed&amp;test=1");
+    expect(rendered.html).toContain('bgcolor="#214431"');
+    expect(rendered.html).toContain('href="https://api.example.test/api/v1/auth/verify-email?token=signed&amp;test=1"');
+    expect(rendered.html).toContain("Nếu nút không hoạt động");
   });
   it.each<[OrderEmailType, string]>([
     ["ORDER_CONFIRMATION", "đã nhận đơn"],

@@ -6,12 +6,34 @@ import { ApiError, api, type Customer, type RegistrationResult } from "../lib/ap
 import { z } from "zod";
 import { firebaseConfigured, firebaseErrorMessage, signInWithFirebaseGoogle } from "../lib/firebase";
 
+type AuthField = "name" | "email" | "password";
+type AuthFieldErrors = Partial<Record<AuthField, string>>;
+
+const emailSchema = z.string().trim().email("Email chưa đúng định dạng. Ví dụ: ten@email.com.").max(254, "Email không được dài quá 254 ký tự.");
+const passwordSchema = z.string().min(8, "Mật khẩu cần có ít nhất 8 ký tự.").max(200, "Mật khẩu không được dài quá 200 ký tự.");
+const loginSchema = z.object({ email: emailSchema, password: passwordSchema });
+const registerSchema = loginSchema.extend({ name: z.string().trim().min(2, "Họ và tên cần có ít nhất 2 ký tự.").max(120, "Họ và tên không được dài quá 120 ký tự.") });
+
+function authIssueMessage(field: AuthField, code: string) {
+  if (field === "email") {
+    if (code === "too_big") return "Email không được dài quá 254 ký tự.";
+    return "Email chưa đúng định dạng. Ví dụ: ten@email.com.";
+  }
+  if (field === "password") {
+    if (code === "too_big") return "Mật khẩu không được dài quá 200 ký tự.";
+    return "Mật khẩu cần có ít nhất 8 ký tự.";
+  }
+  if (code === "too_big") return "Họ và tên không được dài quá 120 ký tự.";
+  return "Họ và tên cần có ít nhất 2 ký tự.";
+}
+
 export function CustomerAuthPage({ mode }: { mode: "login" | "register" }) {
   const isRegister = mode === "register";
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<AuthFieldErrors>({});
   const [notice, setNotice] = useState("");
   const location = useLocation();
   const navigate = useNavigate();
@@ -21,7 +43,7 @@ export function CustomerAuthPage({ mode }: { mode: "login" | "register" }) {
   const destination = next?.startsWith("/") && !next.startsWith("//") && !/[\\\u0000-\u0020\u007f]/.test(next) ? next : "/";
   const customer = useQuery({ queryKey: ["customer"], queryFn: api.customer, retry: false });
   const auth = useMutation({
-    mutationFn: async (): Promise<Customer | RegistrationResult> => isRegister ? api.customerRegister({ name, email, password }) : api.customerLogin({ email, password }),
+    mutationFn: async (): Promise<Customer | RegistrationResult> => isRegister ? api.customerRegister({ name: name.trim(), email: email.trim(), password }) : api.customerLogin({ email: email.trim(), password }),
     onSuccess: (user) => {
       if ("verificationRequired" in user) {
         setNotice(user.emailSent ? "Đăng ký thành công. Vui lòng kiểm tra email để xác minh tài khoản trước khi đăng nhập." : "Tài khoản đã được tạo nhưng chưa thể gửi email xác minh. Vui lòng yêu cầu gửi lại email sau.");
@@ -33,7 +55,23 @@ export function CustomerAuthPage({ mode }: { mode: "login" | "register" }) {
       queryClient.resetQueries({ queryKey: ["cart"] });
       navigate(destination, { replace: true });
     },
-    onError: (reason) => setError(reason instanceof Error ? reason.message : "Không thể đăng nhập. Vui lòng thử lại."),
+    onError: (reason) => {
+      if (reason instanceof ApiError && reason.code === "VALIDATION_ERROR" && reason.issues?.length) {
+        const nextErrors: AuthFieldErrors = {};
+        for (const issue of reason.issues) {
+          const field = issue.path[0];
+          if ((field === "name" || field === "email" || field === "password") && !nextErrors[field]) {
+            nextErrors[field] = authIssueMessage(field, issue.code);
+          }
+        }
+        if (Object.keys(nextErrors).length) {
+          setFieldErrors(nextErrors);
+          setError("");
+          return;
+        }
+      }
+      setError(reason instanceof Error ? reason.message : "Không thể đăng nhập. Vui lòng thử lại.");
+    },
   });
   const resend = useMutation({
     mutationFn: () => api.resendVerification(email),
@@ -57,6 +95,21 @@ export function CustomerAuthPage({ mode }: { mode: "login" | "register" }) {
     event.preventDefault();
     setError("");
     setNotice("");
+    setFieldErrors({});
+    const validation = isRegister
+      ? registerSchema.safeParse({ name, email, password })
+      : loginSchema.safeParse({ email, password });
+    if (!validation.success) {
+      const nextErrors: AuthFieldErrors = {};
+      for (const issue of validation.error.issues) {
+        const field = issue.path[0];
+        if ((field === "name" || field === "email" || field === "password") && !nextErrors[field]) {
+          nextErrors[field] = issue.message;
+        }
+      }
+      setFieldErrors(nextErrors);
+      return;
+    }
     auth.mutate();
   }
 
@@ -71,10 +124,10 @@ export function CustomerAuthPage({ mode }: { mode: "login" | "register" }) {
     {notice && <div className="customer-auth-notice" role="status">{notice}</div>}
     {error && <div className="customer-auth-alert" role="alert">{error}</div>}
     {errorCode === "CREDENTIALS_NOT_SET" && <button type="button" className="customer-google-button auth-quick-google" disabled={firebaseLogin.isPending || !firebaseConfigured()} onClick={() => { setError(""); firebaseLogin.mutate(); }}><GoogleMark/><span>Đăng nhập bằng Google</span></button>}
-    <form className="customer-auth-form" onSubmit={submit}>
-      {isRegister && <label>Họ và tên<input autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} minLength={2} maxLength={120} required /></label>}
-      <label>Email<input autoComplete="email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} maxLength={254} required /></label>
-      <label>Mật khẩu<input autoComplete={isRegister ? "new-password" : "current-password"} type="password" value={password} onChange={(event) => setPassword(event.target.value)} minLength={8} maxLength={200} required /><small>{isRegister ? "Tối thiểu 8 ký tự" : ""}</small></label>
+    <form className="customer-auth-form" onSubmit={submit} noValidate>
+      {isRegister && <label>Họ và tên<input autoComplete="name" value={name} onChange={(event) => { setName(event.target.value); setFieldErrors((current) => ({ ...current, name: undefined })); }} minLength={2} maxLength={120} required aria-invalid={Boolean(fieldErrors.name)} aria-describedby={fieldErrors.name ? "customer-auth-name-error" : undefined} />{fieldErrors.name && <small className="customer-auth-field-error" id="customer-auth-name-error">{fieldErrors.name}</small>}</label>}
+      <label>Email<input autoComplete="email" type="email" value={email} onChange={(event) => { setEmail(event.target.value); setFieldErrors((current) => ({ ...current, email: undefined })); }} maxLength={254} required aria-invalid={Boolean(fieldErrors.email)} aria-describedby={fieldErrors.email ? "customer-auth-email-error" : undefined} />{fieldErrors.email && <small className="customer-auth-field-error" id="customer-auth-email-error">{fieldErrors.email}</small>}</label>
+      <label>Mật khẩu<input autoComplete={isRegister ? "new-password" : "current-password"} type="password" value={password} onChange={(event) => { setPassword(event.target.value); setFieldErrors((current) => ({ ...current, password: undefined })); }} minLength={8} maxLength={200} required aria-invalid={Boolean(fieldErrors.password)} aria-describedby={fieldErrors.password ? "customer-auth-password-error" : isRegister ? "customer-auth-password-hint" : undefined} />{fieldErrors.password ? <small className="customer-auth-field-error" id="customer-auth-password-error">{fieldErrors.password}</small> : isRegister && <small id="customer-auth-password-hint">Tối thiểu 8 ký tự</small>}</label>
       <button className="button button-dark full-button" disabled={auth.isPending}>{auth.isPending && <LoaderCircle className="spin" size={17}/>}<span>{isRegister ? "Đăng ký" : "Đăng nhập"}</span><ArrowRight size={17}/></button>
     </form>
     {showResend && <button type="button" className="button button-outline auth-resend" disabled={resend.isPending} onClick={() => {
@@ -83,7 +136,7 @@ export function CustomerAuthPage({ mode }: { mode: "login" | "register" }) {
     }}>{resend.isPending ? "Đang gửi…" : "Gửi lại email xác minh"}</button>}
     <div className="customer-auth-divider"><span>hoặc tiếp tục với</span></div>
     {!firebaseConfigured() && <p className="customer-auth-security" role="status">Đăng nhập Google chưa sẵn sàng. Hãy cấu hình Firebase Authentication trong file môi trường.</p>}
-    <button type="button" className="customer-google-button" disabled={firebaseLogin.isPending} onClick={() => { setError(""); firebaseLogin.mutate(); }}><GoogleMark/><span>{firebaseLogin.isPending ? "Đang mở Google…" : "Google"}</span></button>
+    <button type="button" className="customer-google-button" disabled={firebaseLogin.isPending || !firebaseConfigured()} onClick={() => { setError(""); firebaseLogin.mutate(); }}><GoogleMark/><span>{firebaseLogin.isPending ? "Đang kết nối với Google…" : "Tiếp tục với Google"}</span></button>
     <p className="customer-auth-switch">{isRegister ? "Đã có tài khoản?" : "Chưa có tài khoản?"} <Link to={`${isRegister ? "/login" : "/register"}?next=${encodeURIComponent(destination)}`}>{isRegister ? "Đăng nhập" : "Đăng ký"}</Link></p>
     <p className="customer-auth-security"><ShieldCheck size={15}/> Phiên đăng nhập được bảo vệ bằng cookie bảo mật.</p>
   </section></main>;

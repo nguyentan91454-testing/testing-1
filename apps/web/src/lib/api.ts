@@ -66,7 +66,7 @@ export interface RegistrationResult { verificationRequired: true; emailSent: boo
 export interface RecommendationResponse { products: Array<Product & { reason: string; recommendationEventId: string; recommendationScore: number; recommendationSource: "CONTENT" | "COLLABORATIVE" | "HYBRID" }>; algorithm: "CONTENT" | "COLLABORATIVE" | "HYBRID" }
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number, readonly code?: string) {
+  constructor(message: string, readonly status: number, readonly code?: string, readonly issues?: Array<{ path: Array<string | number>; code: string; message: string }>) {
     super(message);
     this.name = "ApiError";
   }
@@ -78,8 +78,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     credentials: "include",
     headers: { "content-type": "application/json", ...init?.headers },
   });
-  const body = await response.json().catch(() => null) as { data?: T; message?: string; code?: string } | null;
-  if (!response.ok) throw new ApiError(body?.message ?? "Không thể kết nối máy chủ. Vui lòng thử lại.", response.status, body?.code);
+  const body = await response.json().catch(() => null) as { data?: T; message?: string; code?: string; issues?: Array<{ path: Array<string | number>; code: string; message: string }> } | null;
+  if (!response.ok) throw new ApiError(body?.message ?? "Không thể kết nối máy chủ. Vui lòng thử lại.", response.status, body?.code, body?.issues);
   return (body?.data ?? body) as T;
 }
 
