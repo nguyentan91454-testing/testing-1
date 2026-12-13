@@ -68,6 +68,7 @@ export interface CartItem {
   variantId: string;
   sku: string;
   productName: string;
+  productSlug: string;
   image: ProductImage | null;
   quantity: number;
   unitPriceVnd: number;
@@ -97,5 +98,6 @@ export interface LightingResult {
   recommendedLumens: number;
   acceptedLumens: { min: number; max: number };
   products: Array<{ productId: string; slug: string; name: string; variantId: string; sku: string; priceVnd: number; stockQty: number; lumens: number }>;
+  recommendations: Array<{ productId: string; slug: string; name: string; variantId: string; sku: string; priceVnd: number; lumens: number; quantity: number; totalLumens: number; image: { url: string; alt: string } | null }>;
   bundles: Array<{ id: string; slug: string; name: string; discountVnd: number; totalLumens: number }>;
 }

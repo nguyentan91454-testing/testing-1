@@ -36,15 +36,15 @@ export function CustomerOrdersPage() {
 
   function selectStatus(next: string) { setParams(next === "ALL" ? {} : { status: next }); }
   function setPage(next: number) { setParams({ ...(status === "ALL" ? {} : { status }), page: String(next) }); }
-  function openOrder(order: CustomerOrder) { setParams({ ...(status === "ALL" ? {} : { status }), order: order.id }); }
-  function closeOrder() { setParams(status === "ALL" ? {} : { status }); }
+  function openOrder(order: CustomerOrder) { setParams({ ...(status === "ALL" ? {} : { status }), ...(page > 1 ? { page: String(page) } : {}), order: order.id }); }
+  function closeOrder() { setParams({ ...(status === "ALL" ? {} : { status }), ...(page > 1 ? { page: String(page) } : {}) }); }
 
   return <main className="wrap account-page customer-orders-page">
     <div className="address-settings-layout">
       <AccountSettingsSidebar customer={customer.data} active="orders" />
       <section className="address-settings-content customer-orders-content">
         <div className="breadcrumbs"><Link to="/">Trang chủ</Link><span>/</span><span>Đơn mua</span></div>
-        <header className="account-heading"><span className="eyebrow"><PackageCheck size={14}/> LỊCH SỬ MUA HÀNG</span><h1>Đơn mua</h1><p>Theo dõi tất cả đơn hàng trong một nơi.</p></header>
+        <header className="account-heading"><h1>Đơn mua</h1><p>Theo dõi trạng thái và xem chi tiết các đơn hàng của bạn.</p></header>
         <nav className="customer-order-tabs" aria-label="Lọc trạng thái đơn hàng">{tabs.map((tab) => <button type="button" key={tab} className={status === tab ? "is-active" : ""} onClick={() => selectStatus(tab)}>{labelsByFilter[tab]}</button>)}</nav>
         {orders.isPending ? <div className="account-loading"><LoaderCircle className="spin" size={20}/>Đang tải đơn hàng</div> : orders.isError ? <div className="customer-auth-alert" role="alert">{orders.error.message}</div> : orders.data.data.length === 0 ? <div className="customer-orders-empty"><PackageCheck size={35}/><strong>Chưa có đơn hàng ở trạng thái này</strong><Link to="/products" className="button button-dark">Khám phá sản phẩm</Link></div> : <div className="customer-order-list">{orders.data.data.map((order) => <button type="button" className="customer-order-card" key={order.id} onClick={() => openOrder(order)}><div className="customer-order-card-head"><span>Đơn {order.code}</span><strong className={statusClass(order.orderStatus)}>{labels[order.orderStatus] ?? order.orderStatus}</strong></div><div className="customer-order-items">{order.items.slice(0, 2).map((item, index) => <div key={item.productName + index}><span>{item.productName}<small>Số lượng {item.quantity}</small></span><b>{formatVnd(item.unitPriceVnd * item.quantity)}</b></div>)}{order.items.length > 2 && <small>+ {order.items.length - 2} sản phẩm khác</small>}</div><div className="customer-order-card-foot"><span>{new Date(order.createdAt).toLocaleDateString("vi-VN")}{order.shipment?.trackingCode ? " · " + order.shipment.trackingCode : ""}</span><strong>{formatVnd(order.totalVnd)}</strong><ChevronRight size={17}/></div></button>)}</div>}
         {orders.data && orders.data.meta && orders.data.meta.totalPages > 1 && <nav className="customer-order-pagination" aria-label="Phân trang đơn hàng"><button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}><ChevronLeft size={16}/>Trước</button><span>Trang {page} / {orders.data.meta.totalPages}</span><button type="button" disabled={page >= orders.data.meta.totalPages} onClick={() => setPage(page + 1)}>Sau<ChevronRight size={16}/></button></nav>}

@@ -21,9 +21,10 @@ const querySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(20),
   sort: z.enum(["newest", "price_asc", "price_desc"]).default("newest"),
-}).refine((query) => (query.minPrice === undefined || query.maxPrice === undefined || query.minPrice <= query.maxPrice)
-  && (query.minLumens === undefined || query.maxLumens === undefined || query.minLumens <= query.maxLumens), {
-  message: "Filter ranges are invalid",
+}).refine((query) => query.minPrice === undefined || query.maxPrice === undefined || query.minPrice <= query.maxPrice, {
+  path: ["minPrice"], message: "Giá tối thiểu phải nhỏ hơn hoặc bằng giá tối đa.",
+}).refine((query) => query.minLumens === undefined || query.maxLumens === undefined || query.minLumens <= query.maxLumens, {
+  path: ["minLumens"], message: "Quang thông tối thiểu phải nhỏ hơn hoặc bằng quang thông tối đa.",
 });
 
 export const catalogRouter = Router();

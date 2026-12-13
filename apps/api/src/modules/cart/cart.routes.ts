@@ -107,6 +107,7 @@ async function readCart(cartId: string) {
       variantId: item.variantId,
       sku: item.variant!.sku,
       productName: item.variant!.product.name,
+      productSlug: item.variant!.product.slug,
       image: item.variant!.product.images[0] ? publicCatalogImage(item.variant!.product.images[0]) : null,
       quantity: item.quantity,
       unitPriceVnd: item.variant!.priceVnd,

@@ -14,7 +14,8 @@ adminReportsRouter.get("/summary", async (request, response, next) => {
     const fromDate = query.from ? new Date(`${query.from}T00:00:00.000Z`) : new Date(toDate.getTime() - 29 * 86_400_000);
     const toExclusive = new Date(toDate.getTime() + 86_400_000);
     if (fromDate >= toExclusive || toExclusive.getTime() - fromDate.getTime() > 367 * 86_400_000) {
-      response.status(400).json({ success: false, message: "Date range must be valid and at most 366 days", code: "INVALID_REPORT_RANGE" });
+      const message = fromDate >= toExclusive ? "Ngày bắt đầu phải trước hoặc trùng ngày kết thúc." : "Khoảng thời gian báo cáo không được vượt quá 367 ngày.";
+      response.status(400).json({ success: false, message, code: "INVALID_REPORT_RANGE" });
       return;
     }
     const where: Prisma.OrderWhereInput = { createdAt: { gte: fromDate, lt: toExclusive } };

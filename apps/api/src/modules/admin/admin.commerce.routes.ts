@@ -121,7 +121,7 @@ adminCommerceRouter.get("/coupons", async (request, response, next) => {
 });
 
 const couponFields = {
-  code: z.string().trim().min(3).max(64).transform((value) => value.toUpperCase()).pipe(z.string().regex(/^[A-Z0-9_-]+$/)),
+  code: z.string().trim().min(3).max(64).transform((value) => value.toUpperCase()).pipe(z.string().regex(/^[A-Z0-9_%-]+$/, "Mã giảm giá chỉ được dùng chữ cái, chữ số, dấu %, gạch ngang và gạch dưới.")),
   type: z.enum(["PERCENT", "FIXED"]),
   value: z.number().int().nonnegative(),
   maxDiscountVnd: z.number().int().nonnegative().nullable(),
@@ -141,7 +141,8 @@ const couponCreateSchema = z.object({
   perUserLimit: couponFields.perUserLimit.default(1),
   isActive: couponFields.isActive.default(true),
   newCustomerOnly: couponFields.newCustomerOnly.default(false),
-}).refine((value) => value.startsAt < value.endsAt && (value.type !== "PERCENT" || value.value <= 100), { message: "Invalid coupon date range or percentage" });
+}).refine((value) => value.startsAt < value.endsAt, { path: ["endsAt"], message: "Thời gian kết thúc phải sau thời gian bắt đầu." })
+  .refine((value) => value.type !== "PERCENT" || value.value <= 100, { path: ["value"], message: "Giá trị giảm theo phần trăm không được vượt quá 100%." });
 
 adminCommerceRouter.post("/coupons", async (request, response, next) => {
   try {
@@ -172,7 +173,8 @@ adminCommerceRouter.patch("/coupons/:couponId", async (request, response, next) 
       const end = input.endsAt ?? before.endsAt;
       const type = input.type ?? before.type;
       const value = input.value ?? before.value;
-      if (start >= end || (type === "PERCENT" && value > 100)) throw new HttpError(400, "Invalid coupon date range or percentage", "INVALID_COUPON");
+      if (start >= end) throw new HttpError(400, "Thời gian kết thúc phải sau thời gian bắt đầu.", "INVALID_COUPON");
+      if (type === "PERCENT" && value > 100) throw new HttpError(400, "Giá trị giảm theo phần trăm không được vượt quá 100%.", "INVALID_COUPON");
       const updateData: Prisma.CouponUpdateInput = {
         ...(input.code === undefined ? {} : { code: input.code }),
         ...(input.type === undefined ? {} : { type: input.type }),

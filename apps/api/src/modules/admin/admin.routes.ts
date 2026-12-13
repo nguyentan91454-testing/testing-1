@@ -37,7 +37,7 @@ adminRouter.get("/orders", async (request, response, next) => {
       from: z.coerce.date().optional(),
       to: z.coerce.date().optional(),
     }).parse(request.query);
-    if (query.from && query.to && query.from > query.to) throw new HttpError(400, "from must not be after to", "INVALID_ORDER_DATE_RANGE");
+    if (query.from && query.to && query.from > query.to) throw new HttpError(400, "Ngày bắt đầu phải trước hoặc trùng ngày kết thúc.", "INVALID_ORDER_DATE_RANGE");
     const where: Prisma.OrderWhereInput = {
       ...(query.orderStatus ? { orderStatus: query.orderStatus } : {}),
       ...(query.paymentStatus ? { paymentStatus: query.paymentStatus } : {}),

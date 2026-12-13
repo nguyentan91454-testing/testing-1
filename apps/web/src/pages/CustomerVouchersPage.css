@@ -1,0 +1,38 @@
+.voucher-content { padding-bottom: 48px; }
+.voucher-heading { margin: 25px 0; }
+.voucher-heading h1 { margin: 0; color: var(--ink); font-size: 30px; font-weight: 700; letter-spacing: -.03em; }
+.voucher-heading p { margin: 8px 0 0; color: var(--muted); font-size: 14px; line-height: 1.6; }
+.voucher-form { display: grid; gap: 9px; padding: 20px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
+.voucher-form label { color: var(--ink); font-size: 13px; font-weight: 700; }
+.voucher-form > div { display: flex; gap: 10px; }
+.voucher-form input { width: 100%; min-width: 0; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 5px; background: var(--white); color: var(--ink); font-size: 14px; }
+.voucher-form button { flex-shrink: 0; min-height: 44px; padding: 0 22px; }
+.voucher-form p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.voucher-content > .customer-auth-notice, .voucher-content > .customer-auth-alert { margin-top: 16px; }
+.voucher-current { display: flex; gap: 9px; align-items: flex-start; margin-top: 18px; padding: 13px 15px; border-radius: 6px; background: var(--soft-green); color: var(--green); font-size: 13px; }
+.voucher-current span { display: grid; gap: 3px; }
+.voucher-current small { color: var(--muted); }
+.voucher-list-heading { display: flex; align-items: baseline; justify-content: space-between; margin: 30px 0 14px; }
+.voucher-list-heading h2 { margin: 0; font-size: 17px; }
+.voucher-list-heading span { color: var(--muted); font-size: 12px; }
+.voucher-list { display: grid; gap: 10px; }
+.voucher-card { display: flex; align-items: center; gap: 15px; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--white); }
+.voucher-icon { display: grid; place-items: center; flex: 0 0 46px; width: 46px; height: 46px; border-radius: 7px; background: var(--soft-green); color: var(--green); }
+.voucher-card-info { display: grid; flex: 1; gap: 5px; min-width: 0; }
+.voucher-card-info strong { color: var(--ink); font-size: 14px; overflow-wrap: anywhere; }
+.voucher-card-info span { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.voucher-actions { display: flex; align-items: center; gap: 7px; }
+.voucher-actions .button { min-height: 38px; white-space: nowrap; }
+.voucher-remove { display: grid; place-items: center; width: 38px; height: 38px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); cursor: pointer; }
+.voucher-remove:hover { background: var(--soft-green); color: var(--green); }
+.voucher-empty { display: grid; justify-items: center; gap: 10px; padding: 48px 20px; border: 1px dashed var(--line); border-radius: 8px; color: var(--green); text-align: center; }
+.voucher-empty strong { color: var(--ink); font-size: 14px; }
+.voucher-empty p { margin: 0; color: var(--muted); font-size: 13px; }
+.voucher-cart-link { display: inline-block; margin-top: 22px; color: var(--green); font-size: 13px; font-weight: 700; }
+.voucher-page :is(button, input, a):focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+@media (max-width: 560px) {
+  .voucher-heading h1 { font-size: 26px; }
+  .voucher-form { padding: 16px; }
+  .voucher-card { flex-wrap: wrap; }
+  .voucher-actions { width: 100%; justify-content: flex-end; }
+}

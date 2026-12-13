@@ -30,11 +30,6 @@ const addressValidation = z.object({
   addressDetail: z.string().trim().min(5, "Địa chỉ chi tiết cần có ít nhất 5 ký tự.").max(500, "Địa chỉ chi tiết không được dài quá 500 ký tự."),
 });
 
-const addressFieldNames: Record<string, string> = {
-  label: "Nhãn địa chỉ", recipientName: "Tên người nhận", phone: "Số điện thoại",
-  province: "Tỉnh / thành phố", district: "Quận / huyện", ward: "Phường / xã", addressDetail: "Địa chỉ chi tiết",
-};
-
 export function CustomerAddressesPage() {
   usePageMeta("Địa chỉ nhận hàng", "Quản lý sổ địa chỉ nhận hàng của bạn.");
   const queryClient = useQueryClient();
@@ -55,8 +50,7 @@ export function CustomerAddressesPage() {
     onSuccess: () => { setDraft(null); setEditing(null); setError(""); queryClient.invalidateQueries({ queryKey: ["addresses"] }); },
     onError: (reason) => {
       if (reason instanceof ApiError && reason.code === "VALIDATION_ERROR" && reason.issues?.length) {
-        const fields = [...new Set(reason.issues.map((issue) => addressFieldNames[String(issue.path[0])]).filter(Boolean))];
-        setError(fields.length ? "Vui lòng kiểm tra lại: " + fields.join(", ") + "." : "Vui lòng kiểm tra lại thông tin địa chỉ.");
+        setError([...new Set(reason.issues.map((issue) => issue.message).filter(Boolean))].join(" ") || reason.message);
         return;
       }
       setError(reason instanceof Error ? reason.message : "Không thể lưu địa chỉ.");

@@ -236,7 +236,7 @@ export const openApiDocument = {
       },
     },
     responses: {
-      ValidationError: response("Dữ liệu không hợp lệ.", { $ref: "#/components/schemas/Error" }),
+      ValidationError: response("Thông tin đầu vào không đáp ứng yêu cầu. Phản hồi có thông báo và danh sách lỗi theo trường.", { $ref: "#/components/schemas/Error" }),
       Unauthenticated: response("Cần đăng nhập hoặc thông tin xác thực không hợp lệ.", { $ref: "#/components/schemas/Error" }),
       NotFound: response("Không tìm thấy tài nguyên.", { $ref: "#/components/schemas/Error" }),
     },

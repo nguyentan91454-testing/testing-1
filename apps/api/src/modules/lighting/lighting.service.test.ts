@@ -64,4 +64,21 @@ describe("lighting calculations", () => {
     expect(enoughHeight.products).toHaveLength(1);
     expect(enoughHeight.products[0]?.lumens).toBe(1900);
   });
+
+  it("recommends an in-stock quantity within the accepted range", async () => {
+    prismaMock.lightingRule.findUnique.mockResolvedValue({ roomType: "phong-khach", lumenPerM2: 200 });
+    prismaMock.product.findMany.mockResolvedValue([{
+      id: "product-1", slug: "lamp", name: "Lamp", images: [], categories: [],
+      attributes: [{ attribute: { key: "lumens" }, value: 800 }],
+      variants: [
+        { id: "enough", sku: "L-1", priceVnd: 100000, stockQty: 3, attributes: [] },
+        { id: "short", sku: "L-2", priceVnd: 100000, stockQty: 1, attributes: [] },
+      ],
+    }]);
+    prismaMock.bundle.findMany.mockResolvedValue([]);
+
+    const result = await calculateLighting({ areaM2: 10, roomType: "phong-khach", ceilingHeightM: 2.8 });
+    expect(result.recommendations).toHaveLength(1);
+    expect(result.recommendations[0]).toMatchObject({ variantId: "enough", quantity: 3, totalLumens: 2400 });
+  });
 });

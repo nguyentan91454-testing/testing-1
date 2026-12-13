@@ -74,6 +74,7 @@ export async function calculateLighting(input: LightingInput) {
     where: { status: "ACTIVE", isActive: true, variants: { some: { isAvailable: true, stockQty: { gt: 0 } } } },
     select: {
       id: true, slug: true, name: true, minPriceVnd: true,
+      images: { orderBy: { sortOrder: "asc" }, take: 1, select: { url: true, alt: true } },
       categories: { select: { category: { select: { slug: true } } } },
       attributes: { select: { attribute: { select: { key: true } }, value: true } },
       variants: {
@@ -105,6 +106,22 @@ export async function calculateLighting(input: LightingInput) {
       }];
     });
   });
+
+  const recommendations = products.flatMap((product) => {
+    const categorySlugs = product.categories.map(({ category }) => category.slug);
+    return product.variants.flatMap((variant) => {
+      const attributes = mergeAttributes(product.attributes, variant.attributes);
+      const lumens = numericAttribute(attributes, ["lumen", "lumens", "luminous_flux"]);
+      if (!lumens || !fitsClearance(attributes, categorySlugs, input.ceilingHeightM, input.clearanceHeightM ?? 2.1)) return [];
+      const minimumQuantity = Math.max(1, Math.ceil(minLumens / lumens));
+      const maximumQuantity = Math.min(variant.stockQty, Math.floor(maxLumens / lumens));
+      if (minimumQuantity > maximumQuantity) return [];
+      const quantity = Math.max(minimumQuantity, Math.min(maximumQuantity, Math.round(recommendedLumens / lumens)));
+      return [{ productId: product.id, slug: product.slug, name: product.name, variantId: variant.id,
+        sku: variant.sku, priceVnd: variant.priceVnd, lumens, quantity,
+        totalLumens: lumens * quantity, image: product.images?.[0] ?? null }];
+    });
+  }).sort((a, b) => Math.abs(a.totalLumens - recommendedLumens) - Math.abs(b.totalLumens - recommendedLumens));
 
   const candidateBundles = await prisma.bundle.findMany({
     where: { isActive: true, items: { some: {} } },
@@ -162,6 +179,7 @@ export async function calculateLighting(input: LightingInput) {
     recommendedLumens,
     acceptedLumens: { min: minLumens, max: maxLumens },
     products: matchingProducts,
+    recommendations: recommendations.slice(0, 6),
     bundles: matchingBundles,
   };
 }

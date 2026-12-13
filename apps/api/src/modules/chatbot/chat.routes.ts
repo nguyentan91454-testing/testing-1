@@ -36,7 +36,7 @@ const receiveAudio = multer({
 const contactPhoneSchema = z.string().trim().transform((value) => {
   const compact = value.replace(/[\s()-]/g, "");
   return compact.startsWith("+84") ? `0${compact.slice(3)}` : compact;
-}).refine((value) => /^0\d{9,10}$/.test(value), "Số điện thoại Việt Nam không hợp lệ");
+}).refine((value) => /^0\d{9,10}$/.test(value), "Số điện thoại phải bắt đầu bằng 0 hoặc +84 và có 10 đến 11 chữ số sau khi thay +84 bằng 0.");
 
 const messageSchema = z.object({
   message: z.string().trim().min(1).max(500),

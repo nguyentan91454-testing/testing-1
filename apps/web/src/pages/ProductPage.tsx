@@ -23,6 +23,11 @@ export function ProductPage() {
   const recommendations = useQuery({ queryKey: ["recommendations", slug, "similar", identity], enabled: isReady && (view.isSuccess || view.isError), queryFn: () => api.recommendations(slug, 4, "similar"), staleTime: 0 });
   const companions = useQuery({ queryKey: ["recommendations", slug, "companion", identity], enabled: isReady && (view.isSuccess || view.isError), queryFn: () => api.recommendations(slug, 4, "companion"), staleTime: 0 });
   useEffect(()=>{setVariantIndex(0);setImageIndex(0);},[slug]);
+  useEffect(() => {
+    if (!query.data || typeof state?.variantId !== "string") return;
+    const index = query.data.variants.findIndex((item) => item.id === state.variantId);
+    if (index >= 0) setVariantIndex(index);
+  }, [query.data, state?.variantId]);
   const add = useMutation({ mutationFn: (variantId: string) => api.addCartItem(variantId, 1, recommendationEventId), onSuccess: (cart) => queryClient.setQueryData(["cart"], cart) });
   if (query.isLoading) return <div className="wrap page-pending"><div className="product-skeleton detail-skeleton"/><span>Đang tải thông tin sản phẩm...</span></div>;
   if (query.isError || !query.data) return <div className="wrap error-page"><span className="eyebrow">KHÔNG TÌM THẤY SẢN PHẨM</span><h1>Sản phẩm này chưa sẵn sàng.</h1><p>{query.error?.message ?? "Sản phẩm có thể đã được cập nhật hoặc tạm ẩn."}</p><Link to="/products" className="button button-dark">Quay lại bộ sưu tập <ArrowRight size={16}/></Link></div>;

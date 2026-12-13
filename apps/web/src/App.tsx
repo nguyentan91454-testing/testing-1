@@ -20,6 +20,7 @@ const CustomerAccountPage = lazy(() => import("./pages/CustomerAccountPage").the
 const CustomerAddressesPage = lazy(() => import("./pages/CustomerAddressesPage").then((module) => ({ default: module.CustomerAddressesPage })));
 const CustomerProfileEditPage = lazy(() => import("./pages/CustomerProfileEditPage").then((module) => ({ default: module.CustomerProfileEditPage })));
 const CustomerOrdersPage = lazy(() => import("./pages/CustomerOrdersPage").then((module) => ({ default: module.CustomerOrdersPage })));
+const CustomerVouchersPage = lazy(() => import("./pages/CustomerVouchersPage").then((module) => ({ default: module.CustomerVouchersPage })));
 
 function RouteLoading() { return <div className="wrap route-loading" role="status">Đang mở trang...</div>; }
 function NotFoundPage() { return <div className="wrap error-page"><span className="eyebrow">404 · KHÔNG TÌM THẤY</span><h1>Trang này không có ở đây.</h1><a href="/" className="button button-dark">Về trang chủ</a></div>; }
@@ -87,6 +88,7 @@ export default function App() {
             <Route path="checkout" element={<CheckoutPage />} />
             <Route path="account" element={<CustomerAccountPage />} />
             <Route path="account/orders" element={<CustomerOrdersPage />} />
+            <Route path="account/vouchers" element={<CustomerVouchersPage />} />
             <Route path="account/addresses" element={<CustomerAddressesPage />} />
             <Route path="account/edit" element={<CustomerProfileEditPage />} />
             <Route path="orders/track" element={<TrackOrderPage />} />

@@ -295,7 +295,7 @@ const mockPaymentsEnabled = env.NODE_ENV !== "production" || env.ALLOW_MOCK_PAYM
 const normalizePhone = (value: string) => {
   const compact = value.replace(/[\s()-]/g, "");
   const normalized = compact.startsWith("+84") ? `0${compact.slice(3)}` : compact;
-  if (!/^0\d{9,10}$/.test(normalized)) throw new HttpError(400, "Số điện thoại Việt Nam không hợp lệ", "INVALID_PHONE");
+  if (!/^0\d{9,10}$/.test(normalized)) throw new HttpError(400, "Số điện thoại phải bắt đầu bằng 0 hoặc +84 và có 10 đến 11 chữ số sau khi thay +84 bằng 0.", "INVALID_PHONE");
   return normalized;
 };
 const orderCode = () => `ORDER-${Date.now().toString(36).toUpperCase()}-${randomBytes(3).toString("hex").toUpperCase()}`;

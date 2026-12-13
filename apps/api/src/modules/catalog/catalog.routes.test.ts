@@ -75,6 +75,14 @@ it("rejects negative appliance filter values", async () => {
   expect(prismaMock.$queryRaw).not.toHaveBeenCalled();
 });
 
+it("identifies invalid price and lumen ranges", async () => {
+  const response = await fetch(baseUrl + "/products?minPrice=20&maxPrice=10&minLumens=200&maxLumens=100");
+  expect(response.status).toBe(400);
+  const body = await response.json();
+  expect(body.message).toContain("Giá tối thiểu phải nhỏ hơn hoặc bằng giá tối đa.");
+  expect(body.message).toContain("Quang thông tối thiểu phải nhỏ hơn hoặc bằng quang thông tối đa.");
+});
+
 it("uses only verified purchases for the public review average and count", async () => {
   const sample = { id: "sample-1", reviewerName: "Khách mẫu", rating: 4, comment: "Ánh sáng dịu", createdAt: "2026-12-01T10:00:00.000Z" };
   prismaMock.product.findFirst.mockResolvedValue({ id: "product-1" });
