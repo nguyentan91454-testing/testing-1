@@ -25,3 +25,13 @@ it("ranks matching companion tags and preserves price filtering in returned vari
   expect(result.products[0]).toMatchObject({ id: "matching", recommendationSource: "CONTENT" });
   expect(db.product.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ variants: { some: expect.objectContaining({ priceVnd: { lte: 100 }, stockQty: { gt: 0 } }) } }) }));
 });
+
+it("gives recent product history enough weight to change the home feed", async () => {
+  db.product.findMany
+    .mockResolvedValueOnce([product("a-other", 100, "glass"), product("z-match", 100, "wood")])
+    .mockResolvedValueOnce([product("recent-iron", 100, "wood")]);
+
+  const result = await recommendProducts({ preferences: new Map([["recent-iron", 1]]), limit: 1 });
+
+  expect(result.products[0]?.id).toBe("z-match");
+});

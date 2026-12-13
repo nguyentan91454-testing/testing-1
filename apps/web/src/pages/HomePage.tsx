@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDown, ArrowRight, ArrowUpRight } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight } from "lucide-react";
 import { api } from "../lib/api";
 import { useRecommendationIdentity } from "../hooks/useRecommendationIdentity";
 import { ProductFeedState, ProductGrid, ProductSkeleton } from "../components/ProductGrid";
@@ -70,11 +71,7 @@ export function HomePage() {
 
       {!!suggestions.length && <section className="wrap shop-section"><div className="shop-section-heading"><h2>Gợi ý cho bạn</h2></div><ProductGrid products={suggestions} /></section>}
       <section className="wrap shop-section" id="spaces" aria-labelledby="shop-rooms">
-        <div className="shop-section-heading"><h2 id="shop-rooms">Đèn và đồ dùng theo phòng</h2></div>
-        <SceneGrid scenes={roomScenes} filter="space" />
-        {!!moreSpaces?.length && <div className="shop-scene-links">{moreSpaces.map((space) => (
-          <Link className="shop-text-action" key={space.id} to={`/products?space=${space.slug}`}>{space.name}<ArrowRight size={16} /></Link>
-        ))}</div>}
+        <RoomCarousel moreSpaces={moreSpaces ?? []} />
       </section>
 
       <section className="wrap shop-section" aria-labelledby="shop-styles">
@@ -85,6 +82,48 @@ export function HomePage() {
       <section className="lighting-band" id="lighting"><div className="wrap"><LightingCalculator /></div></section>
     </div>
   );
+}
+
+function RoomCarousel({ moreSpaces }: { moreSpaces: Array<{ id: string; slug: string; name: string }> }) {
+  const track = useRef<HTMLDivElement>(null);
+  const [canGoBack, setCanGoBack] = useState(false);
+  const [canGoForward, setCanGoForward] = useState(false);
+  const images: Record<string, string> = {
+    bep: publicImage("photo-1556911220-e15b29be8c8f.jpg"),
+    "phong-lam-viec": "https://images.unsplash.com/photo-1497366811353-6870744d04b2?auto=format&fit=crop&w=1000&q=80",
+  };
+
+  function updateControls() {
+    const element = track.current;
+    if (!element) return;
+    setCanGoBack(element.scrollLeft > 1);
+    setCanGoForward(element.scrollLeft + element.clientWidth < element.scrollWidth - 1);
+  }
+
+  useEffect(() => {
+    const element = track.current;
+    if (!element) return;
+    updateControls();
+    const observer = new ResizeObserver(updateControls);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [moreSpaces.length]);
+
+  function move(direction: number) {
+    const element = track.current;
+    if (element) element.scrollBy({ left: direction * element.clientWidth * 0.75, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  }
+
+  return <>
+    <div className="shop-section-heading"><h2 id="shop-rooms">Đèn và đồ dùng theo phòng</h2><div className="shop-room-controls">
+      <button type="button" onClick={() => move(-1)} disabled={!canGoBack} aria-label="Xem các phòng trước" aria-controls="shop-room-list"><ArrowLeft size={19}/></button>
+      <button type="button" onClick={() => move(1)} disabled={!canGoForward} aria-label="Xem các phòng tiếp theo" aria-controls="shop-room-list"><ArrowRight size={19}/></button>
+    </div></div>
+    <div className="shop-room-track" id="shop-room-list" ref={track} onScroll={updateControls}>
+      {roomScenes.map((scene) => <Link key={scene.slug} className="shop-scene" to={"/products?space=" + scene.slug}><img src={publicImage(scene.image)} alt="" loading="lazy"/><span>{scene.name}<ArrowUpRight size={17} aria-hidden="true"/></span></Link>)}
+      {moreSpaces.map((space) => <Link key={space.id} className="shop-scene" to={"/products?space=" + encodeURIComponent(space.slug)}><img src={images[space.slug] ?? publicImage("photo-1600607687920-4e2a09cf159d.jpg")} alt="" loading="lazy"/><span>{space.name}<ArrowUpRight size={17} aria-hidden="true"/></span></Link>)}
+    </div>
+  </>;
 }
 
 function SceneGrid({ scenes, filter }: { scenes: typeof roomScenes; filter: "space" | "style" }) {

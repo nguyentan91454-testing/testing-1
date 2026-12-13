@@ -145,7 +145,10 @@ export async function recommendProducts(context: RecommendationContext) {
     const sharedSpace = source?.spaces.some(({ space }) => space && product.spaces.some((item) => item.space.slug === space.slug));
     const sharedStyle = source?.styles.some(({ style }) => style && product.styles.some((item) => item.style.slug === style.slug));
     if (source && !categoryMatch && !sharedSpace && !sharedStyle && !complement && !collaborative && sessionScore < 0.2 && !context.space && !context.style && content < 0.15) return [];
-    const score = (similarities.length ? 0.5 : 0.8) * Math.max(base, popular) + 0.3 * collaborative + 0.1 * sessionScore + 0.1 * business;
+    // Recent authenticated or cookie history should materially change the home feed.
+    // Keep content, collaborative and stock signals, while preventing a static
+    // catalog order from overpowering a clear recent preference.
+    const score = (similarities.length ? 0.5 : 0.55) * Math.max(base, popular) + 0.3 * collaborative + 0.45 * sessionScore + 0.1 * business;
     const algorithm: Source = collaborative > 0 ? (base || sessionScore ? "HYBRID" : "COLLABORATIVE") : "CONTENT";
     const reason = collaborative && !base ? "Thường xuất hiện cùng sản phẩm bạn quan tâm" : popular ? "Được mua trong các đơn đã giao" : reasonFor(source, product, context);
     return [{ product, score, algorithm, reason }];

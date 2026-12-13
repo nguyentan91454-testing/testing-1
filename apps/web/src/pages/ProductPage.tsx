@@ -22,6 +22,9 @@ export function ProductPage() {
   const view = useQuery({ queryKey: ["recommendation-view", slug, identity], enabled: !!query.data && isReady, queryFn: async () => { await api.recommendationInteraction(query.data!.id); return true; }, retry: false, refetchOnWindowFocus: false, staleTime: 0 });
   const recommendations = useQuery({ queryKey: ["recommendations", slug, "similar", identity], enabled: isReady && (view.isSuccess || view.isError), queryFn: () => api.recommendations(slug, 4, "similar"), staleTime: 0 });
   const companions = useQuery({ queryKey: ["recommendations", slug, "companion", identity], enabled: isReady && (view.isSuccess || view.isError), queryFn: () => api.recommendations(slug, 4, "companion"), staleTime: 0 });
+  useEffect(() => {
+    if (view.isSuccess) void queryClient.invalidateQueries({ queryKey: ["recommendations", "home", identity] });
+  }, [identity, queryClient, view.isSuccess]);
   useEffect(()=>{setVariantIndex(0);setImageIndex(0);},[slug]);
   useEffect(() => {
     if (!query.data || typeof state?.variantId !== "string") return;
