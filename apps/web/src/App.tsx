@@ -15,6 +15,7 @@ const TrackOrderPage = lazy(() => import("./pages/TrackOrderPage").then((module)
 const InformationPage = lazy(() => import("./pages/InformationPage").then((module) => ({ default: module.InformationPage })));
 const AdminPage = lazy(() => import("./pages/admin/AdminPage").then((module) => ({ default: module.AdminPage })));
 const CustomerAuthPage = lazy(() => import("./pages/CustomerAuthPage").then((module) => ({ default: module.CustomerAuthPage })));
+const PasswordRecoveryPage = lazy(() => import("./pages/PasswordRecoveryPage").then((module) => ({ default: module.PasswordRecoveryPage })));
 const CustomerAccountPage = lazy(() => import("./pages/CustomerAccountPage").then((module) => ({ default: module.CustomerAccountPage })));
 const CustomerAddressesPage = lazy(() => import("./pages/CustomerAddressesPage").then((module) => ({ default: module.CustomerAddressesPage })));
 const CustomerProfileEditPage = lazy(() => import("./pages/CustomerProfileEditPage").then((module) => ({ default: module.CustomerProfileEditPage })));
@@ -74,6 +75,8 @@ export default function App() {
           <Route path="/admin/login" element={<AdminPage loginOnly />} />
           <Route path="/admin/*" element={<AdminPage />} />
           <Route path="/login" element={<CustomerAuthPage mode="login" />} />
+          <Route path="/forgot-password" element={<PasswordRecoveryPage mode="forgot" />} />
+          <Route path="/reset-password" element={<PasswordRecoveryPage mode="reset" />} />
           <Route path="/register" element={<CustomerAuthPage mode="register" />} />
           <Route element={<StorefrontLayout />}>
             <Route index element={<HomePage />} />

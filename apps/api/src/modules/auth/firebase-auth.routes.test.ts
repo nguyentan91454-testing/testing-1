@@ -8,7 +8,7 @@ import { errorHandler } from "../../http/errors.js";
 import { getR2Client } from "../../lib/r2.js";
 import { FilesystemAvatarStorage } from "./customer-avatar-storage.js";
 
-const { db, config, firebase } = vi.hoisted(() => ({
+const { db, config, firebase, email } = vi.hoisted(() => ({
   db: {
     user: { create: vi.fn(), findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     customerSession: { create: vi.fn(), findFirst: vi.fn(), updateMany: vi.fn() },
@@ -20,12 +20,13 @@ const { db, config, firebase } = vi.hoisted(() => ({
     R2_PUBLIC_BUCKET: "test-catalog", R2_PRIVATE_BUCKET: "test-avatars",
   },
   firebase: { verifyFirebaseIdToken: vi.fn() },
+  email: { sendPasswordResetEmail: vi.fn() },
 }));
 vi.mock("../../config/env.js", () => ({ env: config }));
 vi.mock("../../lib/prisma.js", () => ({ prisma: db }));
 vi.mock("../../lib/logger.js", () => ({ logger: { error: vi.fn(), info: vi.fn(), warn: vi.fn() } }));
 vi.mock("./firebase-auth.js", () => ({ readFirebaseBearer: (request: { get(name: string): string | undefined }) => request.get("authorization")?.replace(/^Bearer\s+/i, ""), verifyFirebaseIdToken: firebase.verifyFirebaseIdToken }));
-vi.mock("../email/email.service.js", () => ({ sendVerificationEmail: vi.fn() }));
+vi.mock("../email/email.service.js", () => ({ sendVerificationEmail: vi.fn(), sendPasswordResetEmail: email.sendPasswordResetEmail }));
 
 const { customerAuthRouter } = await import("./customer-auth.routes.js");
 const app = express();
@@ -62,6 +63,30 @@ beforeEach(() => {
 async function login() {
   return fetch(`${baseUrl}/firebase`, { method: "POST", headers: { authorization: "Bearer firebase-id-token", "content-type": "application/json" }, body: "{}" });
 }
+
+describe("password recovery", () => {
+  it("returns the same response for a missing account and a delivery failure", async () => {
+    const post = () => fetch(baseUrl + "/forgot-password", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "person@example.test" }) });
+    const missing = await post();
+    db.user.findUnique.mockResolvedValue({ ...existingUser, passwordHash: "old-hash" });
+    email.sendPasswordResetEmail.mockRejectedValue(new Error("mail failure"));
+    const failed = await post();
+    expect(failed.status).toBe(200);
+    expect(await failed.json()).toEqual(await missing.json());
+  });
+
+  it("changes the password once and revokes customer sessions", async () => {
+    const user = { ...existingUser, passwordHash: "old-hash" };
+    db.user.findUnique.mockResolvedValue(user);
+    await fetch(baseUrl + "/forgot-password", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: user.email }) });
+    const token = email.sendPasswordResetEmail.mock.calls[0]![0].token;
+    db.user.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
+    const reset = () => fetch(baseUrl + "/reset-password", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token, password: "new-password" }) });
+    expect((await reset()).status).toBe(200);
+    expect(db.customerSession.updateMany).toHaveBeenCalledWith({ where: { userId, revokedAt: null }, data: { revokedAt: expect.any(Date) } });
+    expect((await reset()).status).toBe(400);
+  });
+});
 
 async function profileRequest(method: "GET" | "PATCH", body?: unknown, authenticated = true) {
   const token = await new SignJWT({ role: "customer" }).setProtectedHeader({ alg: "HS256" })

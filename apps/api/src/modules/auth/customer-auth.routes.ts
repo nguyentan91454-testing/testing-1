@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import argon2 from "argon2";
 import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
@@ -10,7 +10,7 @@ import { HttpError } from "../../http/errors.js";
 import { prisma } from "../../lib/prisma.js";
 import { hashSessionToken } from "./session-token.js";
 import { readFirebaseBearer, verifyFirebaseIdToken } from "./firebase-auth.js";
-import { sendVerificationEmail } from "../email/email.service.js";
+import { sendPasswordResetEmail, sendVerificationEmail } from "../email/email.service.js";
 import { customerProfileSelect, publicCustomer, updateProfileSchema } from "./customer-profile.js";
 import { loadCustomerAvatar } from "./customer-avatar.js";
 import multer from "multer";
@@ -35,6 +35,11 @@ const verifyEmailLimiter = limiter(30);
 const resendLimiter = limiter(3);
 const setPasswordLimiter = limiter(5);
 const changePasswordLimiter = limiter(5);
+const passwordResetRequestLimiter = limiter(3);
+const passwordResetLimiter = limiter(5);
+
+const passwordVersion = (hash: string) => createHmac("sha256", accessSecret).update(hash).digest("hex");
+const invalidReset = () => new HttpError(400, "Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn. Vui lòng yêu cầu liên kết mới.", "PASSWORD_RESET_INVALID");
 
 const verificationTokenLifetime = "24h";
 const verificationToken = async (user: { id: string; email: string }) => new SignJWT({ purpose: "email-verification", email: user.email })
@@ -76,6 +81,43 @@ customerAuthRouter.post("/register", credentialsLimiter, async (request, respons
     }
     next(error);
   }
+});
+
+customerAuthRouter.post("/forgot-password", passwordResetRequestLimiter, async (request, response, next) => {
+  try {
+    const { email } = z.object({ email: credentialsSchema.shape.email }).parse(request.body);
+    const user = await prisma.user.findUnique({ where: { email }, select: { id: true, email: true, name: true, status: true, passwordHash: true } });
+    if (user?.status === "ACTIVE" && user.passwordHash) {
+      const token = await new SignJWT({ purpose: "password-reset", version: passwordVersion(user.passwordHash) })
+        .setProtectedHeader({ alg: "HS256" }).setAudience("password-reset").setSubject(user.id)
+        .setIssuedAt().setExpirationTime("30m").sign(accessSecret);
+      try { await sendPasswordResetEmail({ email: user.email, name: user.name, token }); }
+      catch { logger.warn("Unable to send password reset email"); }
+    }
+    response.setHeader("Cache-Control", "no-store");
+    response.json({ success: true, message: "Nếu tài khoản có mật khẩu, hướng dẫn đặt lại sẽ được gửi tới email của bạn." });
+  } catch (error) { next(error); }
+});
+
+customerAuthRouter.post("/reset-password", passwordResetLimiter, async (request, response, next) => {
+  try {
+    const { token, password } = z.object({ token: z.string().min(20).max(4096), password: credentialsSchema.shape.password }).parse(request.body);
+    let payload;
+    try { ({ payload } = await jwtVerify(token, accessSecret, { algorithms: ["HS256"], audience: "password-reset", requiredClaims: ["exp", "sub"] })); }
+    catch (error) { if (!(error instanceof joseErrors.JOSEError)) throw error; throw invalidReset(); }
+    const claims = z.object({ purpose: z.literal("password-reset"), sub: z.string().uuid(), version: z.string().length(64) }).safeParse(payload);
+    if (!claims.success) throw invalidReset();
+    const user = await prisma.user.findUnique({ where: { id: claims.data.sub }, select: { passwordHash: true, status: true } });
+    if (!user?.passwordHash || user.status !== "ACTIVE" || passwordVersion(user.passwordHash) !== claims.data.version) throw invalidReset();
+    const newHash = await argon2.hash(password);
+    await prisma.$transaction(async (tx) => {
+      const updated = await tx.user.updateMany({ where: { id: claims.data.sub, status: "ACTIVE", passwordHash: user.passwordHash }, data: { passwordHash: newHash, emailVerifiedAt: new Date() } });
+      if (updated.count !== 1) throw invalidReset();
+      await tx.customerSession.updateMany({ where: { userId: claims.data.sub, revokedAt: null }, data: { revokedAt: new Date() } });
+    });
+    response.setHeader("Cache-Control", "no-store");
+    response.json({ success: true, message: "Đã đặt lại mật khẩu. Vui lòng đăng nhập." });
+  } catch (error) { next(error); }
 });
 
 customerAuthRouter.post("/login", credentialsLimiter, async (request, response, next) => {

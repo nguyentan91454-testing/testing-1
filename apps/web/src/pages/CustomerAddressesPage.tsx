@@ -6,6 +6,7 @@ import { ApiError, api, type CustomerAddress } from "../lib/api";
 import { usePageMeta } from "../hooks/usePageMeta";
 import { AccountSettingsSidebar } from "../components/AccountSettingsSidebar";
 import { useVietnamLocations, withCurrentOption } from "../components/VietnamLocationSelects";
+import { z } from "zod";
 
 type AddressDraft = {
   label: string;
@@ -19,6 +20,20 @@ type AddressDraft = {
 };
 
 const emptyDraft = (name = "", phone = "", isDefault = false): AddressDraft => ({ label: "", recipientName: name, phone, province: "", district: "", ward: "", addressDetail: "", isDefault });
+const addressValidation = z.object({
+  label: z.string().trim().max(40, "Nhãn địa chỉ không được dài quá 40 ký tự."),
+  recipientName: z.string().trim().min(2, "Tên người nhận cần có ít nhất 2 ký tự.").max(120, "Tên người nhận không được dài quá 120 ký tự."),
+  phone: z.string().trim().regex(/^0[35789][0-9]{8}$/, "Số điện thoại phải gồm 10 chữ số và bắt đầu bằng 03, 05, 07, 08 hoặc 09."),
+  province: z.string().trim().min(2, "Hãy chọn tỉnh / thành phố.").max(100, "Tỉnh / thành phố không được dài quá 100 ký tự."),
+  district: z.string().trim().min(2, "Hãy chọn quận / huyện.").max(100, "Quận / huyện không được dài quá 100 ký tự."),
+  ward: z.string().trim().min(2, "Hãy chọn phường / xã.").max(100, "Phường / xã không được dài quá 100 ký tự."),
+  addressDetail: z.string().trim().min(5, "Địa chỉ chi tiết cần có ít nhất 5 ký tự.").max(500, "Địa chỉ chi tiết không được dài quá 500 ký tự."),
+});
+
+const addressFieldNames: Record<string, string> = {
+  label: "Nhãn địa chỉ", recipientName: "Tên người nhận", phone: "Số điện thoại",
+  province: "Tỉnh / thành phố", district: "Quận / huyện", ward: "Phường / xã", addressDetail: "Địa chỉ chi tiết",
+};
 
 export function CustomerAddressesPage() {
   usePageMeta("Địa chỉ nhận hàng", "Quản lý sổ địa chỉ nhận hàng của bạn.");
@@ -38,7 +53,14 @@ export function CustomerAddressesPage() {
       return editing ? api.updateAddress(editing.id, payload) : api.createAddress(payload);
     },
     onSuccess: () => { setDraft(null); setEditing(null); setError(""); queryClient.invalidateQueries({ queryKey: ["addresses"] }); },
-    onError: (reason) => setError(reason instanceof Error ? reason.message : "Không thể lưu địa chỉ."),
+    onError: (reason) => {
+      if (reason instanceof ApiError && reason.code === "VALIDATION_ERROR" && reason.issues?.length) {
+        const fields = [...new Set(reason.issues.map((issue) => addressFieldNames[String(issue.path[0])]).filter(Boolean))];
+        setError(fields.length ? "Vui lòng kiểm tra lại: " + fields.join(", ") + "." : "Vui lòng kiểm tra lại thông tin địa chỉ.");
+        return;
+      }
+      setError(reason instanceof Error ? reason.message : "Không thể lưu địa chỉ.");
+    },
   });
   const setDefault = useMutation({
     mutationFn: (id: string) => api.setDefaultAddress(id),
@@ -69,8 +91,11 @@ export function CustomerAddressesPage() {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!draft) return;
-    const missing = draft.province ? (!draft.district ? "Hãy chọn quận / huyện thuộc tỉnh đã chọn." : !draft.ward ? "Hãy chọn phường / xã thuộc huyện đã chọn." : !draft.addressDetail.trim() ? "Hãy nhập địa chỉ chi tiết để người giao hàng tìm được nơi nhận." : "") : "Hãy chọn tỉnh / thành phố trước.";
-    if (missing) { setError(missing); return; }
+    const validation = addressValidation.safeParse(draft);
+    if (!validation.success) {
+      setError([...new Set(validation.error.issues.map((issue) => issue.message))].join(" "));
+      return;
+    }
     setError("");
     save.mutate();
   }
@@ -91,7 +116,7 @@ export function CustomerAddressesPage() {
       <section className="address-settings-content">
     <div className="breadcrumbs"><Link to="/account">Tài khoản</Link><span>/</span><span>Địa chỉ nhận hàng</span></div>
     <header className="account-heading addresses-heading"><div><span className="eyebrow">SỔ ĐỊA CHỈ</span><h1>Địa chỉ nhận hàng</h1><p>Lưu tối đa 10 địa chỉ để chọn nhanh khi đặt hàng.</p></div><button type="button" className="button button-dark" onClick={startCreate} disabled={addresses.data.length >= 10}><Plus size={16}/>Thêm địa chỉ</button></header>
-    {(error || locationsError) && <div className="customer-auth-alert" role="alert">{error || locationsError}</div>}
+    {(!draft && error || locationsError) && <div className="customer-auth-alert" role="alert">{!draft && error || locationsError}</div>}
     <div className="address-book">
       {addresses.data.length === 0 && !draft && <div className="address-empty"><MapPin size={25}/><h2>Chưa có địa chỉ nào</h2><p>Thêm địa chỉ nhà riêng, văn phòng hoặc nơi bạn thường nhận hàng.</p><button type="button" className="button button-dark" onClick={startCreate}><Plus size={16}/>Thêm địa chỉ đầu tiên</button></div>}
       {addresses.data.map((address) => <article className={`address-card${address.isDefault ? " is-default" : ""}`} key={address.id}>

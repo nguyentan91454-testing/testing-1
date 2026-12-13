@@ -210,9 +210,8 @@ export function StorefrontLayout() {
       <footer className="site-footer">
         <div className="wrap footer-top">
           <div><Link to="/" className="wordmark footer-wordmark"><span className="wordmark-mark">K</span><span>Konyappi Shop<small>LIGHTING & LIVING</small></span></Link><p>Ánh sáng dịu dàng cho những điều thân thuộc.</p></div>
-          <div className="footer-links"><div><strong>Khám phá</strong><Link to="/products">Tất cả sản phẩm</Link><Link to="/#spaces">Theo không gian</Link><Link to="/#lighting">Tính ánh sáng</Link>{customer.data ? <Link to="/account/orders">Đơn mua</Link> : <Link to={`/login?next=${encodeURIComponent("/account/orders")}`}>Đơn mua</Link>}<Link to="/orders/track">Tra cứu đơn không đăng nhập</Link></div><div><strong>Thông tin</strong><Link to="/chinh-sach-bao-hanh">Chính sách bảo hành</Link><Link to="/chinh-sach-van-chuyen-cod">Vận chuyển & COD</Link><Link to="/chinh-sach-quyen-rieng-tu">Quyền riêng tư</Link><span>Không nhận thanh toán thật</span></div></div>
+          <div className="footer-links"><div><strong>Khám phá</strong><Link to="/products">Tất cả sản phẩm</Link><Link to="/#spaces">Theo không gian</Link><Link to="/#lighting">Tính ánh sáng</Link>{customer.data ? <Link to="/account/orders">Đơn mua</Link> : <Link to={`/login?next=${encodeURIComponent("/account/orders")}`}>Đơn mua</Link>}<Link to="/orders/track">Tra cứu đơn không đăng nhập</Link></div><div><strong>Thông tin</strong><Link to="/chinh-sach-bao-hanh">Chính sách bảo hành</Link><Link to="/chinh-sach-van-chuyen-cod">Vận chuyển & COD</Link><Link to="/chinh-sach-quyen-rieng-tu">Quyền riêng tư</Link></div></div>
         </div>
-        <div className="wrap image-credit">Ảnh không gian minh họa từ <a href="https://unsplash.com/license" target="_blank" rel="noreferrer">Unsplash</a>.</div>
         <div className="wrap footer-bottom"><span>© 2026 Konyappi Shop</span><span>Designed for the way home feels.</span></div>
       </footer>
       <ChatWidget />

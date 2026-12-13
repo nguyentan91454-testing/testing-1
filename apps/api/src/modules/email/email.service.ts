@@ -7,7 +7,7 @@ import { env } from "../../config/env.js";
 import { logger } from "../../lib/logger.js";
 import { HttpError } from "../../http/errors.js";
 import { prisma } from "../../lib/prisma.js";
-import { renderOrderEmail, renderVerificationEmail, type OrderEmailType, type RenderedEmail } from "./email.templates.js";
+import { renderOrderEmail, renderPasswordResetEmail, renderVerificationEmail, type OrderEmailType, type RenderedEmail } from "./email.templates.js";
 import { orderEmailImages, type InlineEmailImage } from "./email.order-images.js";
 import { createOrderTrackingToken, matchesOrderTrackingToken } from "../orders/mock-payment.js";
 
@@ -20,6 +20,16 @@ let boss: PgBoss | null = null;
 export async function sendVerificationEmail(input: { email: string; name: string; token: string }): Promise<void> {
   const verificationUrl = `${env.API_BASE_URL.replace(/\/$/, "")}/api/v1/auth/verify-email?token=${encodeURIComponent(input.token)}`;
   const rendered = renderVerificationEmail({ name: input.name, verificationUrl });
+  await sendAccountEmail(input.email, rendered);
+}
+
+export async function sendPasswordResetEmail(input: { email: string; name: string; token: string }): Promise<void> {
+  const resetUrl = new URL("/reset-password", env.APP_BASE_URL);
+  resetUrl.hash = new URLSearchParams({ token: input.token }).toString();
+  await sendAccountEmail(input.email, renderPasswordResetEmail({ name: input.name, resetUrl: resetUrl.toString() }));
+}
+
+async function sendAccountEmail(email: string, rendered: RenderedEmail): Promise<void> {
   try {
     if (env.GMAIL_USER && env.GMAIL_APP_PASSWORD) {
       const transport = nodemailer.createTransport({
@@ -27,7 +37,7 @@ export async function sendVerificationEmail(input: { email: string; name: string
         auth: { user: env.GMAIL_USER, pass: env.GMAIL_APP_PASSWORD },
         connectionTimeout: 15_000, greetingTimeout: 10_000, socketTimeout: 15_000,
       });
-      await transport.sendMail({ from: { name: "Konyappi Shop", address: env.GMAIL_USER }, to: input.email, ...rendered });
+      await transport.sendMail({ from: { name: "Konyappi Shop", address: env.GMAIL_USER }, to: email, ...rendered });
       return;
     }
     if (!env.RESEND_API_KEY) {
@@ -36,14 +46,14 @@ export async function sendVerificationEmail(input: { email: string; name: string
         host: env.MAILPIT_SMTP_HOST, port: env.MAILPIT_SMTP_PORT, secure: false,
         connectionTimeout: 5_000, greetingTimeout: 5_000, socketTimeout: 5_000,
       });
-      await transport.sendMail({ from: env.EMAIL_FROM, to: input.email, ...rendered });
+      await transport.sendMail({ from: env.EMAIL_FROM, to: email, ...rendered });
       logger.info("Verification email delivered to Mailpit; open http://localhost:8025 (development only)");
       return;
     }
     const result = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: env.EMAIL_FROM, to: [input.email], subject: rendered.subject, html: rendered.html, text: rendered.text }),
+      body: JSON.stringify({ from: env.EMAIL_FROM, to: [email], subject: rendered.subject, html: rendered.html, text: rendered.text }),
       signal: AbortSignal.timeout(15_000),
     });
     if (!result.ok) throw new Error(`Resend request failed with HTTP ${result.status}`);

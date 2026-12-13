@@ -9,7 +9,7 @@ const idSchema = z.string().uuid();
 const addressSchema = z.object({
   label: z.string().trim().max(40).optional().nullable(),
   recipientName: z.string().trim().min(2).max(120),
-  phone: z.string().trim().min(9).max(24).regex(/^\+?[0-9][0-9 ().-]*$/),
+  phone: z.string().trim().regex(/^0[35789][0-9]{8}$/, "Số điện thoại phải gồm 10 chữ số và bắt đầu bằng 03, 05, 07, 08 hoặc 09."),
   province: z.string().trim().min(2).max(100),
   district: z.string().trim().min(2).max(100),
   ward: z.string().trim().min(2).max(100),

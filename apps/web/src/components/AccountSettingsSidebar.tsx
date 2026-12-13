@@ -1,4 +1,4 @@
-import { Edit3, ShoppingBag, Tag, UserRound, WalletCards } from "lucide-react";
+import { Edit3, ShoppingBag, Tag, UserRound } from "lucide-react";
 import { Link } from "react-router-dom";
 import { CustomerAvatar } from "./CustomerAvatar";
 import type { Customer } from "../lib/api";
@@ -13,7 +13,6 @@ export function AccountSettingsSidebar({ customer, active }: { customer: Custome
       <Link to="/account" className="settings-sub-link">Thông báo</Link>
       <Link to="/account/orders" className={active === "orders" ? "is-active" : ""}><ShoppingBag size={17}/>Đơn mua</Link>
       <Link to="/account"><Tag size={17}/>Kho voucher</Link>
-      <Link to="/account"><WalletCards size={17}/>Shopee Coins</Link>
     </nav>
   </aside>;
 }

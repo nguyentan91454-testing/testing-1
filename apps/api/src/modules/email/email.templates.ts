@@ -31,6 +31,12 @@ export interface RenderedEmail {
   html: string;
 }
 
+export function renderPasswordResetEmail(input: { name: string; resetUrl: string }): RenderedEmail {
+  const url = escapeHtml(input.resetUrl);
+  return layout("Đặt lại mật khẩu Konyappi Shop", `Chào ${input.name},\nMở liên kết sau để đặt lại mật khẩu: ${input.resetUrl}\nLiên kết có hiệu lực trong 30 phút.`,
+    `<p>Chào ${escapeHtml(input.name)},</p><p>Hãy mở liên kết sau để đặt lại mật khẩu. Liên kết có hiệu lực trong 30 phút.</p><p><a href="${url}">Đặt lại mật khẩu</a></p><p>Nếu bạn không yêu cầu, hãy bỏ qua email này.</p>`);
+}
+
 export function renderVerificationEmail(input: { name: string; verificationUrl: string }): RenderedEmail {
   const name = escapeHtml(input.name);
   const url = escapeHtml(input.verificationUrl);
