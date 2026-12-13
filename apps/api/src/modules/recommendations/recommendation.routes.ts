@@ -65,7 +65,7 @@ export async function cartProductIds(request: Request) {
 
 export async function readRecommendationPreferences(sessionId: string, userId: string | undefined) {
   const history = await prisma.interactionEvent.findMany({
-    where: { sessionId, userId: userId ?? null, type: { in: ["VIEW", "ADD_TO_CART", "PURCHASE"] }, productId: { not: null }, ts: { gte: new Date(Date.now() - 7 * 86400000) } },
+    where: { ...(userId ? { userId } : { sessionId, userId: null }), type: { in: ["VIEW", "ADD_TO_CART", "PURCHASE"] }, productId: { not: null }, ts: { gte: new Date(Date.now() - 7 * 86400000) } },
     orderBy: [{ ts: "desc" }, { id: "desc" }], take: 30, select: { productId: true, type: true },
   });
   const weights = { VIEW: 1, ADD_TO_CART: 3, PURCHASE: 4, FILTER: 0 };

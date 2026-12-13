@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowRight, ArrowUpRight } from "lucide-react";
 import { api } from "../lib/api";
+import { useRecommendationIdentity } from "../hooks/useRecommendationIdentity";
 import { ProductFeedState, ProductGrid, ProductSkeleton } from "../components/ProductGrid";
 import { LightingCalculator } from "../components/LightingCalculator";
 import { usePageMeta } from "../hooks/usePageMeta";
@@ -23,13 +24,14 @@ const styleScenes = [
 ];
 
 export function HomePage() {
+  const { identity, isReady } = useRecommendationIdentity();
   usePageMeta("Đồ gia dụng, đèn và trang trí", "Mua sắm thiết bị gia dụng, đèn và đồ trang trí theo từng phòng tại Konyappi Shop.");
   const products = useQuery({
     queryKey: ["products", "trending"],
     queryFn: api.trendingProducts,
   });
   const spaces = useQuery({ queryKey: ["spaces"], queryFn: api.spaces });
-  const recommendations = useQuery({ queryKey: ["recommendations", "home"], queryFn: () => api.placementRecommendations("home"), retry: false });
+  const recommendations = useQuery({ queryKey: ["recommendations", "home", identity], enabled: isReady, queryFn: () => api.placementRecommendations("home"), retry: false, staleTime: 0 });
   const moreSpaces = spaces.data?.filter((space) => !roomScenes.some((room) => room.slug === space.slug));
   const trendingIds = new Set(products.data?.map(({ id }) => id));
   const suggestions = recommendations.data?.products.filter(({ id }) => !trendingIds.has(id)) ?? [];

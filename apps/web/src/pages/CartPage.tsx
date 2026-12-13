@@ -7,6 +7,7 @@ import { formatVnd } from "../lib/format";
 import type { Cart } from "../types";
 import { usePageMeta } from "../hooks/usePageMeta";
 import { ProductGrid } from "../components/ProductGrid";
+import { useRecommendationIdentity } from "../hooks/useRecommendationIdentity";
 
 function useCartAction(operation: (id: string, quantity?: number) => Promise<Cart>) {
   const queryClient = useQueryClient();
@@ -17,10 +18,11 @@ function useCartAction(operation: (id: string, quantity?: number) => Promise<Car
 }
 
 export function CartPage() {
+  const { identity, isReady } = useRecommendationIdentity();
   usePageMeta("Giỏ hàng", "Xem lại các lựa chọn và số lượng sản phẩm trong giỏ hàng.");
   const queryClient = useQueryClient();
   const cart = useQuery({ queryKey: ["cart"], queryFn: api.cart });
-  const recommendations = useQuery({ queryKey: ["recommendations", "cart", cart.data?.items.map((item) => item.variantId).join(",")], enabled: !!cart.data?.items.length, queryFn: () => api.placementRecommendations("cart"), retry: false });
+  const recommendations = useQuery({ queryKey: ["recommendations", "cart", identity, cart.data?.items.map((item) => item.variantId).join(",")], enabled: isReady && !!cart.data?.items.length, queryFn: () => api.placementRecommendations("cart"), retry: false, staleTime: 0 });
   const update = useCartAction((id, quantity) => api.updateCartItem(id, quantity ?? 1));
   const remove = useCartAction((id) => api.removeCartItem(id));
   const clear = useMutation({ mutationFn: api.clearCart, onSuccess: (value) => queryClient.setQueryData(["cart"], value) });

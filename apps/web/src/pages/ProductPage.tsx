@@ -3,12 +3,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Check, PackageCheck, Ruler, ShieldCheck } from "lucide-react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { api } from "../lib/api";
+import { useRecommendationIdentity } from "../hooks/useRecommendationIdentity";
 import { formatVnd } from "../lib/format";
 import { usePageMeta } from "../hooks/usePageMeta";
 import { ProductGrid } from "../components/ProductGrid";
 import { ProductReviewSection } from "../components/ProductReviewSection";
 
 export function ProductPage() {
+  const { identity, isReady } = useRecommendationIdentity();
   const { slug = "" } = useParams();
   const { state } = useLocation();
   const recommendationEventId = typeof state?.recommendationEventId === "string" ? state.recommendationEventId : undefined;
@@ -17,9 +19,9 @@ export function ProductPage() {
   const [imageIndex,setImageIndex]=useState(0);
   const queryClient = useQueryClient();
   const query = useQuery({ queryKey: ["product", slug], queryFn: () => api.product(slug) });
-  const view = useQuery({ queryKey: ["recommendation-view", slug], enabled: !!query.data, queryFn: async () => { await api.recommendationInteraction(query.data!.id); return true; }, retry: false, refetchOnWindowFocus: false });
-  const recommendations = useQuery({ queryKey: ["recommendations", slug, "similar"], enabled: view.isSuccess || view.isError, queryFn: () => api.recommendations(slug, 4, "similar") });
-  const companions = useQuery({ queryKey: ["recommendations", slug, "companion"], enabled: view.isSuccess || view.isError, queryFn: () => api.recommendations(slug, 4, "companion") });
+  const view = useQuery({ queryKey: ["recommendation-view", slug, identity], enabled: !!query.data && isReady, queryFn: async () => { await api.recommendationInteraction(query.data!.id); return true; }, retry: false, refetchOnWindowFocus: false, staleTime: 0 });
+  const recommendations = useQuery({ queryKey: ["recommendations", slug, "similar", identity], enabled: isReady && (view.isSuccess || view.isError), queryFn: () => api.recommendations(slug, 4, "similar"), staleTime: 0 });
+  const companions = useQuery({ queryKey: ["recommendations", slug, "companion", identity], enabled: isReady && (view.isSuccess || view.isError), queryFn: () => api.recommendations(slug, 4, "companion"), staleTime: 0 });
   useEffect(()=>{setVariantIndex(0);setImageIndex(0);},[slug]);
   const add = useMutation({ mutationFn: (variantId: string) => api.addCartItem(variantId, 1, recommendationEventId), onSuccess: (cart) => queryClient.setQueryData(["cart"], cart) });
   if (query.isLoading) return <div className="wrap page-pending"><div className="product-skeleton detail-skeleton"/><span>Đang tải thông tin sản phẩm...</span></div>;
