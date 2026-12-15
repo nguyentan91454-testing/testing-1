@@ -1,0 +1,65 @@
+{
+  "dataset": "UCI Online Retail",
+  "sha256": "f5385cbb54bbebf7196389109c6b0621faab0c304e3702548165e71c84aede8b",
+  "first_invoice_day": "2010-12-01",
+  "last_invoice_day": "2011-12-09",
+  "test_start": "2011-09-30",
+  "filtered_invoices": 18402,
+  "filtered_customers": 4334,
+  "training_queries": 8138,
+  "training_candidate_rows": 783345,
+  "test_queries": 4610,
+  "test_candidate_rows": 450369,
+  "test_candidate_catalog": 3374,
+  "test_targets_missing_from_training_catalog": 5982,
+  "test_targets": 106255,
+  "test_queries_with_candidate_hit": 0.8850325379609545,
+  "candidate_recall": 0.34359666623434953,
+  "seed": 42,
+  "rounds": 120,
+  "threads": 4,
+  "features": [
+    "prior_invoices_with_item",
+    "prior_customer_invoices_with_item",
+    "days_since_customer_bought_item",
+    "days_since_customer_last_order",
+    "prior_customer_invoices",
+    "previous_basket_size",
+    "was_in_previous_basket",
+    "best_cosine_to_previous_basket"
+  ],
+  "models": [
+    {
+      "name": "Hệ thống hiện tại",
+      "hit_at_5": 0.27613882863340566,
+      "recall_at_5": 0.022646104331820942,
+      "ndcg_at_5": 0.07653579111603384,
+      "coverage_at_5": 0.26111440426793125,
+      "unique_recommended": 881,
+      "train_seconds": null,
+      "predict_seconds": 105.906
+    },
+    {
+      "name": "XGBoost",
+      "version": "3.0.2",
+      "hit_at_5": 0.5845986984815619,
+      "recall_at_5": 0.10757044670696993,
+      "ndcg_at_5": 0.26148473772666125,
+      "coverage_at_5": 0.3272080616478957,
+      "unique_recommended": 1104,
+      "train_seconds": 6.33,
+      "predict_seconds": 0.191
+    },
+    {
+      "name": "LightGBM",
+      "version": "4.6.0",
+      "hit_at_5": 0.5804772234273319,
+      "recall_at_5": 0.10641506394329277,
+      "ndcg_at_5": 0.26007284884137427,
+      "coverage_at_5": 0.31742738589211617,
+      "unique_recommended": 1071,
+      "train_seconds": 3.658,
+      "predict_seconds": 0.463
+    }
+  ]
+}

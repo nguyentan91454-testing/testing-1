@@ -1,0 +1,78 @@
+{
+  "dataset": "Project · phiên mô phỏng",
+  "sha256": "1213fc509f892d276c91bccc0f16427eb7c5014e1995c47d6a5d9cf26e273092",
+  "sessions": 200,
+  "training_sessions": 160,
+  "test_sessions": 40,
+  "test_start": "2026-12-09T18:39:57.512000+00:00",
+  "catalog_products": 199,
+  "events": {
+    "VIEW": 945,
+    "PURCHASE": 145,
+    "ADD_TO_CART": 426
+  },
+  "excluded_queries": {
+    "train_without_positive_candidate": 59,
+    "train_without_purchase": 79,
+    "test_without_purchase": 16
+  },
+  "features": [
+    "prior_session_count",
+    "prior_purchase_session_count",
+    "views_in_prefix",
+    "cart_adds_in_prefix",
+    "preference_weight",
+    "shares_category_with_anchor",
+    "shares_space_with_anchor",
+    "shares_style_with_anchor",
+    "price_similarity",
+    "stock",
+    "cosine_with_anchor"
+  ],
+  "training_queries": 22,
+  "training_candidate_rows": 4356,
+  "test_queries": 24,
+  "test_candidate_rows": 4752,
+  "test_candidate_catalog": 199,
+  "test_targets_missing_from_training_catalog": 0,
+  "test_targets": 24,
+  "test_queries_with_candidate_hit": 0.375,
+  "candidate_recall": 0.375,
+  "seed": 42,
+  "rounds": 120,
+  "threads": 4,
+  "models": [
+    {
+      "name": "Hệ thống hiện tại",
+      "hit_at_5": 0.2916666666666667,
+      "recall_at_5": 0.2916666666666667,
+      "ndcg_at_5": 0.18791939293851012,
+      "coverage_at_5": 0.32160804020100503,
+      "unique_recommended": 64,
+      "train_seconds": null,
+      "predict_seconds": 0.323
+    },
+    {
+      "name": "XGBoost",
+      "version": "3.0.2",
+      "hit_at_5": 0.375,
+      "recall_at_5": 0.375,
+      "ndcg_at_5": 0.375,
+      "coverage_at_5": 0.24623115577889448,
+      "unique_recommended": 49,
+      "train_seconds": 0.19,
+      "predict_seconds": 0.002
+    },
+    {
+      "name": "LightGBM",
+      "version": "4.6.0",
+      "hit_at_5": 0.375,
+      "recall_at_5": 0.375,
+      "ndcg_at_5": 0.375,
+      "coverage_at_5": 0.3165829145728643,
+      "unique_recommended": 63,
+      "train_seconds": 0.042,
+      "predict_seconds": 0.002
+    }
+  ]
+}

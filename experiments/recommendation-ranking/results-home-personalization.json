@@ -1,0 +1,36 @@
+{
+  "task": "Home-feed next-view prediction using simulated session history",
+  "sessions_total": 200,
+  "training_sessions_for_collaborative_similarity": 160,
+  "test_sessions": 40,
+  "queries": 154,
+  "catalog_products": 199,
+  "events": {
+    "VIEW": 194,
+    "ADD_TO_CART": 89,
+    "PURCHASE": 30
+  },
+  "history": "Last 30 events within 7 days, VIEW=1, ADD_TO_CART=3, PURCHASE=4",
+  "ranking": "Existing recommendProducts function, limit=4",
+  "comparison": [
+    {
+      "name": "Gợi ý cá nhân theo lịch sử phiên",
+      "hit_at_4": 0.487012987012987,
+      "ndcg_at_4": 0.32079356663193387,
+      "candidate_hit": 1.0,
+      "hit_at_4_given_candidate": 0.487012987012987,
+      "coverage_at_4": 0.4824120603015075,
+      "unique_recommended": 96
+    },
+    {
+      "name": "Xếp hạng phổ biến, không dùng lịch sử cá nhân",
+      "hit_at_4": 0.025974025974025976,
+      "ndcg_at_4": 0.016387785807050845,
+      "candidate_hit": 1.0,
+      "hit_at_4_given_candidate": 0.025974025974025976,
+      "coverage_at_4": 0.02512562814070352,
+      "unique_recommended": 5
+    }
+  ],
+  "account_level_test": "Unavailable: simulation events have no authenticated user IDs."
+}
